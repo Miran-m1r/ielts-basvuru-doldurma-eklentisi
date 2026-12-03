@@ -1,0 +1,23 @@
+{
+  "manifest_version": 3,
+  "name": "IELTS Auto-Filler & Sniper",
+  "version": "1.0.0",
+  "description": "Chrome Manifest V3 uyumlu, yerel çalışan, ultra hızlı IELTS Auto-Filler & Sniper eklentisi.",
+  "permissions": [
+    "storage",
+    "activeTab",
+    "scripting"
+  ],
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "IELTS Auto-Filler & Sniper"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "run_at": "document_idle"
+    }
+  ]
+}

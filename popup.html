@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IELTS Auto-Filler &amp; Sniper</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="container">
+    <header class="header">
+      <h1>IELTS Auto-Filler &amp; Sniper</h1>
+      <span class="badge">MV3</span>
+    </header>
+
+    <form id="settingsForm" autocomplete="off">
+      <div class="row">
+        <div class="field">
+          <label for="firstName">Ad (First Name)</label>
+          <input type="text" id="firstName" placeholder="Örn: Ahmet" required />
+        </div>
+        <div class="field">
+          <label for="lastName">Soyad (Last Name)</label>
+          <input type="text" id="lastName" placeholder="Örn: Yılmaz" required />
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="gender">Cinsiyet</label>
+          <select id="gender">
+            <option value="male">Erkek / Male</option>
+            <option value="female">Kadın / Female</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="englishYears">İngilizce Öğrenim (Yıl)</label>
+          <input type="number" id="englishYears" min="0" max="99" placeholder="Örn: 6" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="phone">Telefon No</label>
+        <input type="tel" id="phone" placeholder="05XXXXXXXXX" />
+      </div>
+
+      <div class="field">
+        <label for="email">E-posta Adresi</label>
+        <input type="email" id="email" placeholder="ornek@eposta.com" />
+      </div>
+
+      <div class="field">
+        <label>Doğum Tarihi</label>
+        <div class="dob-row">
+          <select id="birthDay" aria-label="Gün"></select>
+          <select id="birthMonth" aria-label="Ay"></select>
+          <select id="birthYear" aria-label="Yıl"></select>
+        </div>
+      </div>
+
+      <div class="field">
+        <label for="idNumber">T.C. Kimlik / Pasaport No</label>
+        <input type="text" id="idNumber" placeholder="11 haneli T.C. veya Pasaport No" />
+      </div>
+
+      <div class="row">
+        <div class="field">
+          <label for="preferredTime">Tercih Edilen Saat</label>
+          <select id="preferredTime">
+            <option value="any">Farketmez (Sırayla)</option>
+            <option value="09:00">09:00</option>
+            <option value="13:00">13:00</option>
+            <option value="17:00">17:00</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="targetDate">Hedef Tarih (Opsiyonel)</label>
+          <input type="text" id="targetDate" placeholder="Örn: 2 Ocak, 3 Ocak" />
+        </div>
+      </div>
+
+      <div class="toggle-row">
+        <div class="toggle-text">
+          <span class="toggle-title">Otomatik Doldurma (Aktif / Pasif)</span>
+          <span class="toggle-desc">Açıkken ziyaret edilen formları doldurur</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="autoFillEnabled" checked />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="toggle-row">
+        <div class="toggle-text">
+          <span class="toggle-title">Sniper Modu (Otomatik Yenileme)</span>
+          <span class="toggle-desc">Form yoksa 400ms'de bir yeniler</span>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="sniperMode" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <button type="submit" id="saveBtn" class="save-btn">Ayarları Kaydet</button>
+      <div id="statusMsg" class="status-msg" role="status" aria-live="polite"></div>
+    </form>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

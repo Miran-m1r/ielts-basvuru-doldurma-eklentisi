@@ -1,0 +1,361 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>IELTS Kayıt Sistemi — Test Sayfası</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: #f1f5f9;
+      color: #1e293b;
+      min-height: 100vh;
+      padding: 24px;
+    }
+    .topbar {
+      max-width: 960px;
+      margin: 0 auto 20px;
+      background: #003366;
+      color: #fff;
+      padding: 16px 24px;
+      border-radius: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .topbar h1 { font-size: 18px; font-weight: 700; }
+    .topbar span { font-size: 12px; opacity: 0.85; }
+    .layout {
+      max-width: 960px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: 1.6fr 1fr;
+      gap: 20px;
+      align-items: start;
+    }
+    .card {
+      background: #fff;
+      border-radius: 10px;
+      padding: 24px;
+      box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+    }
+    .card h2 {
+      font-size: 16px;
+      margin-bottom: 16px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid #e2e8f0;
+      color: #0f172a;
+    }
+    .form-grid { display: flex; flex-direction: column; gap: 14px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 13px; font-weight: 600; color: #334155; }
+    .field input[type="text"],
+    .field input[type="tel"],
+    .field input[type="email"],
+    .field select {
+      padding: 9px 11px;
+      border: 1px solid #cbd5e1;
+      border-radius: 6px;
+      font-size: 14px;
+      outline: none;
+    }
+    .dob-row { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; }
+    .radio-group { display: flex; gap: 18px; padding: 6px 0; }
+    .radio-group label {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-weight: 500;
+      cursor: pointer;
+    }
+    .submit-btn {
+      margin-top: 8px;
+      padding: 12px;
+      background: #003366;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .submit-btn:hover { background: #002244; }
+    .controls { display: flex; flex-direction: column; gap: 10px; }
+    .ctrl-btn {
+      padding: 9px 12px;
+      border: 1px solid #cbd5e1;
+      background: #f8fafc;
+      border-radius: 6px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: left;
+    }
+    .ctrl-btn:hover { background: #e2e8f0; }
+    .log-box {
+      margin-top: 12px;
+      background: #0f172a;
+      color: #4ade80;
+      font-family: ui-monospace, SFMono-Regular, monospace;
+      font-size: 11.5px;
+      padding: 12px;
+      border-radius: 8px;
+      height: 240px;
+      overflow-y: auto;
+      line-height: 1.5;
+    }
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(15, 23, 42, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      z-index: 9999;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal {
+      background: #fff;
+      padding: 26px;
+      border-radius: 12px;
+      max-width: 420px;
+      width: 90%;
+      text-align: center;
+      box-shadow: 0 10px 30px rgba(0,0,0,0.25);
+    }
+    .modal h3 { font-size: 17px; margin-bottom: 10px; }
+    .modal p { font-size: 13.5px; color: #475569; margin-bottom: 18px; }
+    .modal-actions { display: flex; gap: 10px; justify-content: center; }
+    .btn-yes {
+      padding: 10px 18px;
+      background: #16a34a;
+      color: #fff;
+      border: none;
+      border-radius: 6px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-no {
+      padding: 10px 18px;
+      background: #e2e8f0;
+      color: #334155;
+      border: none;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    .closed-banner {
+      padding: 28px;
+      text-align: center;
+      background: #fef2f2;
+      border: 1px solid #fecaca;
+      border-radius: 8px;
+      color: #991b1b;
+      font-weight: 600;
+    }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <h1>IELTS Sınav Kayıt Portalı (Test Simülasyonu)</h1>
+    <span>Bilkent IELTS Benzeri Yerel Test Formu</span>
+  </div>
+
+  <div class="layout">
+    <div class="card">
+      <h2>Aday Başvuru Formu</h2>
+      <div id="formContainer"></div>
+    </div>
+
+    <div class="card">
+      <h2>Test Kontrolleri &amp; Olay Günlüğü</h2>
+      <div class="controls">
+        <button class="ctrl-btn" id="btnSimAgeGate">1. +18 Yaş Engelini Aç (Sayfayı Sıfırla)</button>
+        <button class="ctrl-btn" id="btnSimClosed">2. Kontenjan Kapalı Modu (Sniper Testi)</button>
+        <button class="ctrl-btn" id="btnNormalForm">3. Normal Açık Formu Göster</button>
+      </div>
+      <div class="log-box" id="logBox"></div>
+    </div>
+  </div>
+
+  <!-- +18 Yaş Doğrulama Modalı -->
+  <div class="modal-backdrop" id="ageModal">
+    <div class="modal">
+      <h3>Yaş Doğrulaması (+18)</h3>
+      <p>Bu sınava kendi adınıza kayıt olabilmek için 18 yaşından büyük (reşit) olmanız gerekmektedir. 18 yaşından büyük müsünüz?</p>
+      <div class="modal-actions">
+        <button class="btn-yes" id="ageYesBtn">18 yaşından büyüğüm</button>
+        <button class="btn-no" id="ageNoBtn">Hayır</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const logBox = document.getElementById("logBox");
+    const formContainer = document.getElementById("formContainer");
+    const ageModal = document.getElementById("ageModal");
+
+    function addLog(msg) {
+      const time = new Date().toLocaleTimeString("tr-TR");
+      logBox.innerHTML += `[${time}] ${msg}<br>`;
+      logBox.scrollTop = logBox.scrollHeight;
+    }
+
+    function renderForm() {
+      const months = [
+        ["01", "Ocak"], ["02", "Şubat"], ["03", "Mart"], ["04", "Nisan"],
+        ["05", "Mayıs"], ["06", "Haziran"], ["07", "Temmuz"], ["08", "Ağustos"],
+        ["09", "Eylül"], ["10", "Ekim"], ["11", "Kasım"], ["12", "Aralık"]
+      ];
+
+      let dayOpts = '<option value="">Gün</option>';
+      for (let d = 1; d <= 31; d++) {
+        const v = String(d).padStart(2, "0");
+        dayOpts += `<option value="${v}">${v}</option>`;
+      }
+
+      let monthOpts = '<option value="">Ay</option>';
+      for (const [v, name] of months) {
+        monthOpts += `<option value="${v}">${name}</option>`;
+      }
+
+      let yearOpts = '<option value="">Yıl</option>';
+      for (let y = 2012; y >= 1960; y--) {
+        yearOpts += `<option value="${y}">${y}</option>`;
+      }
+
+      formContainer.innerHTML = `
+        <form id="ieltsForm" class="form-grid">
+          <div class="row">
+            <div class="field">
+              <label for="first_name">Ad (First Name)</label>
+              <input type="text" id="first_name" name="first_name" placeholder="Adınız" />
+            </div>
+            <div class="field">
+              <label for="last_name">Soyad (Last Name)</label>
+              <input type="text" id="last_name" name="last_name" placeholder="Soyadınız" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Cinsiyet</label>
+            <div class="radio-group">
+              <label><input type="radio" name="gender" value="male" /> Erkek</label>
+              <label><input type="radio" name="gender" value="female" /> Kadın</label>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="phone_number">Cep Telefonu</label>
+              <input type="tel" id="phone_number" name="phone_number" placeholder="05XX XXX XX XX" />
+            </div>
+            <div class="field">
+              <label for="email_addr">E-posta Adresi</label>
+              <input type="email" id="email_addr" name="email_addr" placeholder="ornek@mail.com" />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Doğum Tarihi</label>
+            <div class="dob-row">
+              <select id="dob_day" name="dob_day" aria-label="Gün">${dayOpts}</select>
+              <select id="dob_month" name="dob_month" aria-label="Ay">${monthOpts}</select>
+              <select id="dob_year" name="dob_year" aria-label="Yıl">${yearOpts}</select>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="tc_no">T.C. Kimlik / Pasaport No</label>
+              <input type="text" id="tc_no" name="tc_no" maxlength="11" placeholder="11 haneli T.C. Kimlik No" />
+            </div>
+            <div class="field">
+              <label for="eng_duration">İngilizce Öğrenim Süresi</label>
+              <select id="eng_duration" name="eng_duration">
+                <option value="">Seçiniz</option>
+                <option value="0-1">0-1 yıl</option>
+                <option value="2-3">2-3 yıl</option>
+                <option value="3-5">3-5 yıl</option>
+                <option value="5+">5 yıldan fazla (5+)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="session_choice">Sınav Oturumu Seçimi (Manuel Seçim — Kırmızı Çerçeve Testi)</label>
+            <select id="session_choice" name="session_choice">
+              <option value="">Oturum Seçiniz (Eklenti buna dokunmamalı)</option>
+              <option value="sabah">14 Aralık - 09:00 Sabah Oturumu</option>
+              <option value="ogle">14 Aralık - 13:30 Öğle Oturumu</option>
+            </select>
+          </div>
+
+          <button type="submit" class="submit-btn">Kayıt Ol / Gönder</button>
+        </form>
+      `;
+
+      const form = document.getElementById("ieltsForm");
+      form.addEventListener("input", (e) => {
+        addLog(`INPUT tetiklendi -> ${e.target.name || e.target.id} = "${e.target.value}"`);
+      });
+      form.addEventListener("change", (e) => {
+        addLog(`CHANGE tetiklendi -> ${e.target.name || e.target.id} = "${e.target.value}"`);
+      });
+      form.addEventListener("submit", (e) => {
+        e.preventDefault();
+        addLog("SUBMIT butonuna kullanıcı tarafından basıldı!");
+        alert("Form gönderildi (Test başarılı)!");
+      });
+
+      addLog("Form DOM'a çizildi.");
+    }
+
+    function renderClosed() {
+      formContainer.innerHTML = `
+        <div class="closed-banner">
+          Başvurular henüz açılmadı. Sniper Modu açıksa sayfa 400ms'de bir yenilenmelidir.
+        </div>
+      `;
+      addLog("Kontenjan kapalı ekranı gösteriliyor (form yok).");
+    }
+
+    document.getElementById("ageYesBtn").addEventListener("click", () => {
+      ageModal.classList.remove("open");
+      addLog("+18 Yaş doğrulaması onaylandı! Form açılıyor...");
+      renderForm();
+    });
+
+    document.getElementById("ageNoBtn").addEventListener("click", () => {
+      alert("18 yaşından küçükler kayıt olamaz.");
+    });
+
+    document.getElementById("btnSimAgeGate").addEventListener("click", () => {
+      window.location.search = "?mode=agegate";
+    });
+
+    document.getElementById("btnSimClosed").addEventListener("click", () => {
+      window.location.search = "?mode=closed";
+    });
+
+    document.getElementById("btnNormalForm").addEventListener("click", () => {
+      window.location.search = "?mode=normal";
+    });
+
+    const params = new URLSearchParams(window.location.search);
+    const mode = params.get("mode") || "agegate";
+
+    if (mode === "closed") {
+      renderClosed();
+    } else if (mode === "normal") {
+      renderForm();
+    } else {
+      formContainer.innerHTML = "<p>Yaş doğrulaması bekleniyor...</p>";
+      ageModal.classList.add("open");
+      addLog("+18 Yaş doğrulama modalı açıldı.");
+    }
+  </script>
+</body>
+</html>

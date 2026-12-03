@@ -1,0 +1,899 @@
+(() => {
+  "use strict";
+
+  const SNIPER_RELOAD_MS = 400;
+  const BILKENT_FALLBACK_URL = "https://prep.bilkent.edu.tr/ielts-kayit/";
+  const FILLED_BG = "#d4edda";
+  const UNMATCHED_BORDER = "2px solid #dc3545";
+
+  const clickedAgeElements = new WeakSet();
+  const autoFilledElements = new WeakSet();
+  const userEditedElements = new WeakSet();
+  const handledRadioGroups = new Set();
+
+  let sniperTimerId = null;
+  let sniperStopped = false;
+  let bilkentNavigated = false;
+  let fillScheduled = false;
+  let observerStarted = false;
+  let currentSettings = null;
+
+  function queryAllDeep(selector, root = document) {
+    const results = [];
+    const stack = [root];
+    while (stack.length > 0) {
+      const current = stack.pop();
+      if (!current || typeof current.querySelectorAll !== "function") continue;
+      results.push(...current.querySelectorAll(selector));
+      const all = current.querySelectorAll("*");
+      for (const node of all) {
+        if (node.shadowRoot) stack.push(node.shadowRoot);
+      }
+    }
+    return results;
+  }
+
+  function isVisible(el) {
+    if (!el || el.disabled) return false;
+    if (el.tagName === "INPUT" && el.type === "hidden") return false;
+
+    const style = window.getComputedStyle(el);
+    if (style.display === "none" || style.visibility === "hidden" || style.opacity === "0") {
+      return false;
+    }
+
+    const rect = el.getBoundingClientRect();
+    return rect.width > 0 && rect.height > 0;
+  }
+
+  function isSearchOrNavInput(el) {
+    if (el.tagName !== "INPUT") return false;
+    const type = (el.type || "").toLowerCase();
+    if (type === "search") return true;
+    const name = (el.name || "").toLowerCase();
+    const placeholder = (el.placeholder || "").toLowerCase();
+    if (name === "s" || placeholder === "search" || placeholder === "ara") return true;
+    if (el.closest('header, nav, [role="search"], .search-form')) return true;
+    return false;
+  }
+
+  function isCustomDropdownElement(el) {
+    const role = (el.getAttribute("role") || "").toLowerCase();
+    const hasPopup = (el.getAttribute("aria-haspopup") || "").toLowerCase();
+    return (
+      role === "combobox" ||
+      hasPopup === "listbox" ||
+      hasPopup === "true" ||
+      el.classList.contains("select2-selection") ||
+      el.classList.contains("react-select__control") ||
+      el.classList.contains("ant-select-selector")
+    );
+  }
+
+  function isFillableElement(el) {
+    if (!isVisible(el) || isSearchOrNavInput(el)) return false;
+    const tag = el.tagName;
+    if (tag === "SELECT" || tag === "TEXTAREA") return true;
+    if (tag === "INPUT") {
+      const ignored = ["hidden", "submit", "button", "reset", "image", "file"];
+      return !ignored.includes((el.type || "text").toLowerCase());
+    }
+    if (el.isContentEditable && (el.getAttribute("role") || "").toLowerCase() === "textbox") {
+      return true;
+    }
+    if (isCustomDropdownElement(el)) return true;
+    return false;
+  }
+
+  function isBilkentPage() {
+    return window.location.hostname.includes("prep.bilkent.edu.tr");
+  }
+
+  function isIdpPage() {
+    return window.location.hostname.includes("ielts.idp.com");
+  }
+
+  function isIdpNoSessionPage() {
+    const text = (document.body ? document.body.innerText : "").toLowerCase();
+    return (
+      text.includes("couldn't find any matching test sessions") ||
+      text.includes("couldn’t find any matching test sessions") ||
+      text.includes("no matching test sessions")
+    );
+  }
+
+  function getBilkentSessionLinks(preferredTime, targetDate) {
+    const contentRoot =
+      document.querySelector(".entry-content, main, article") || document.body;
+    if (!contentRoot) return [];
+
+    const dateFilters = (targetDate || "")
+      .split(",")
+      .map((s) => s.trim().toLowerCase())
+      .filter(Boolean);
+
+    const monthPattern =
+      /\b(ocak|şubat|subat|mart|nisan|mayıs|mayis|haziran|temmuz|ağustos|agustos|eylül|eylul|ekim|kasım|kasim|aralık|aralik|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+
+    let currentHeading = "";
+    const matchedLinks = [];
+
+    const nodes = contentRoot.querySelectorAll("h1, h2, h3, h4, h5, p, div, li, strong, a");
+    for (const node of nodes) {
+      if (node.tagName === "A") {
+        if (!isVisible(node) || !node.href) continue;
+        const t = (node.textContent || "").toLowerCase();
+        if (!t.includes("kayıt için") && !t.includes("kayit icin")) continue;
+
+        if (dateFilters.length > 0) {
+          const dateOk = dateFilters.some((f) => currentHeading.includes(f));
+          if (!dateOk) continue;
+        }
+        matchedLinks.push(node);
+      } else if (!node.querySelector("a")) {
+        const txt = (node.textContent || "").toLowerCase().replace(/\s+/g, " ").trim();
+        if (txt.length > 0 && txt.length < 40 && monthPattern.test(txt)) {
+          currentHeading = txt;
+        }
+      }
+    }
+
+    if (preferredTime && preferredTime !== "any") {
+      const timeFiltered = matchedLinks.filter((a) =>
+        (a.textContent || "").includes(preferredTime)
+      );
+      if (timeFiltered.length > 0) return timeFiltered;
+    }
+
+    return matchedLinks;
+  }
+
+  function handleBilkentPage(settings) {
+    if (!isBilkentPage() || bilkentNavigated) return false;
+
+    const links = getBilkentSessionLinks(settings.preferredTime, settings.targetDate);
+    if (links.length === 0) {
+      if (settings.sniperMode && !sniperStopped && sniperTimerId === null) {
+        sniperTimerId = setTimeout(() => {
+          sniperTimerId = null;
+          if (!sniperStopped && currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
+            window.location.reload();
+          }
+        }, SNIPER_RELOAD_MS);
+      }
+      return true;
+    }
+
+    if (!settings.sniperMode) return false;
+
+    bilkentNavigated = true;
+    const idx = Number(settings.bilkentNextIndex || 0) % links.length;
+    const targetLink = links[idx];
+
+    chrome.storage.local.set(
+      {
+        lastBilkentUrl: window.location.href,
+        bilkentNextIndex: (idx + 1) % links.length
+      },
+      () => {
+        targetLink.click();
+      }
+    );
+    return true;
+  }
+
+  function handleIdpNoSession(settings) {
+    if (!isIdpPage() || !isIdpNoSessionPage()) return false;
+
+    if (settings.sniperMode && sniperTimerId === null) {
+      sniperTimerId = setTimeout(() => {
+        sniperTimerId = null;
+        if (currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
+          const backUrl = settings.lastBilkentUrl || BILKENT_FALLBACK_URL;
+          window.location.href = backUrl;
+        }
+      }, SNIPER_RELOAD_MS);
+    }
+    return true;
+  }
+
+  function setNativeValue(el, value) {
+    const proto =
+      el.tagName === "SELECT"
+        ? window.HTMLSelectElement.prototype
+        : el.tagName === "TEXTAREA"
+        ? window.HTMLTextAreaElement.prototype
+        : window.HTMLInputElement.prototype;
+
+    const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+    if (descriptor && typeof descriptor.set === "function") {
+      descriptor.set.call(el, value);
+    } else {
+      el.value = value;
+    }
+
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+    el.dispatchEvent(new Event("blur", { bubbles: true }));
+  }
+
+  function setNativeChecked(el, checked = true) {
+    const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "checked");
+    if (descriptor && typeof descriptor.set === "function") {
+      descriptor.set.call(el, checked);
+    } else {
+      el.checked = checked;
+    }
+
+    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  }
+
+  function markFilled(el) {
+    autoFilledElements.add(el);
+    el.style.setProperty("background-color", FILLED_BG, "important");
+    el.style.removeProperty("border");
+  }
+
+  function markUnmatched(el) {
+    if (el.type === "radio" || el.type === "checkbox") return;
+    if ((el.value || "").trim() === "") {
+      el.style.setProperty("border", UNMATCHED_BORDER, "important");
+    }
+  }
+
+  function getElementContext(el) {
+    const parts = [];
+    const attrs = ["name", "id", "placeholder", "aria-label", "title", "autocomplete"];
+    for (const attr of attrs) {
+      const val = el.getAttribute(attr);
+      if (val) parts.push(val);
+    }
+
+    if (el.id) {
+      const explicitLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (explicitLabel) parts.push(explicitLabel.textContent);
+    }
+
+    const parentLabel = el.closest("label");
+    if (parentLabel) parts.push(parentLabel.textContent);
+
+    if (el.previousElementSibling && el.previousElementSibling.textContent.length < 120) {
+      parts.push(el.previousElementSibling.textContent);
+    }
+
+    const container = el.closest(
+      ".form-group, .field, .form-field, .input-group, .mat-form-field, .ant-form-item, [role='listitem'], fieldset, tr, li, div, p, td, th"
+    );
+    if (container && container.textContent.length < 350) {
+      parts.push(container.textContent);
+    }
+
+    return parts.join(" ").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+
+  function getRadioOptionText(el) {
+    const parts = [];
+    if (el.value) parts.push(el.value);
+    if (el.id) {
+      const explicitLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (explicitLabel) parts.push(explicitLabel.textContent);
+    }
+    const parentLabel = el.closest("label");
+    if (parentLabel) parts.push(parentLabel.textContent);
+    const aria = el.getAttribute("aria-label");
+    if (aria) parts.push(aria);
+    return parts.join(" ").toLowerCase().replace(/\s+/g, " ").trim();
+  }
+
+  function hasAgeGateText() {
+    const bodyText = (document.body ? document.body.innerText : "").toLowerCase();
+    return /\b(18|yaş|age|reşit|older)\b/.test(bodyText) ||
+      bodyText.includes("yaş") ||
+      bodyText.includes("reşit");
+  }
+
+  function tryPassAgeGate() {
+    if (!hasAgeGateText()) return false;
+
+    let acted = false;
+
+    // 1. Checkboxes (<input type="checkbox"> or [role="checkbox"]) for +18 confirmation
+    const checkboxes = queryAllDeep('input[type="checkbox"], [role="checkbox"]').filter(isVisible);
+    for (const cb of checkboxes) {
+      if (clickedAgeElements.has(cb) || userEditedElements.has(cb)) continue;
+      const isChecked = cb.tagName === "INPUT" ? cb.checked : cb.getAttribute("aria-checked") === "true";
+      if (isChecked) continue;
+
+      const ctx = getElementContext(cb);
+      const isAgeCheckbox = /\b(18|yaş|age|reşit|older)\b/.test(ctx) || ctx.includes("yaş") || ctx.includes("reşit");
+      const isMarketing = /(kampanya|reklam|newsletter|marketing|tanıtım|duyuru|ticari)/.test(ctx);
+      if (!isAgeCheckbox || isMarketing) continue;
+
+      clickedAgeElements.add(cb);
+      if (cb.tagName === "INPUT") {
+        setNativeChecked(cb, true);
+      } else {
+        cb.click();
+      }
+      markFilled(cb);
+      acted = true;
+    }
+
+    // 2. Radio buttons (<input type="radio"> or [role="radio"]) asking +18
+    const radios = queryAllDeep('input[type="radio"], [role="radio"]').filter(isVisible);
+    for (const r of radios) {
+      if (clickedAgeElements.has(r) || userEditedElements.has(r)) continue;
+      const ctx = getElementContext(r);
+      const isAgeQuestion = /\b(18|yaş|age|reşit|older)\b/.test(ctx) || ctx.includes("yaş") || ctx.includes("reşit");
+      if (!isAgeQuestion) continue;
+
+      const optText = (
+        r.tagName === "INPUT"
+          ? getRadioOptionText(r)
+          : r.getAttribute("aria-label") || r.textContent || ""
+      )
+        .toLowerCase()
+        .trim();
+
+      if (/^(evet|yes|onaylıyorum|i am 18|i confirm|over 18|18\+|18 yaşından büyüğüm)/.test(optText) || optText.includes("18 yaşından büyüğüm") || optText.includes("18 or older") || optText.includes("over 18")) {
+        clickedAgeElements.add(r);
+        if (r.tagName === "INPUT") {
+          if (!r.checked) setNativeChecked(r, true);
+        } else {
+          r.click();
+        }
+        markFilled(r);
+        acted = true;
+      }
+    }
+
+    // 3. <select> dropdowns asking +18
+    const selects = queryAllDeep("select").filter(isVisible);
+    for (const sel of selects) {
+      if (clickedAgeElements.has(sel) || userEditedElements.has(sel)) continue;
+      const ctx = getElementContext(sel);
+      if (/(doğum|dogum|birth|dob)/.test(ctx)) continue;
+      const isAgeSelect = /\b(18|yaş|age|reşit|older)\b/.test(ctx) || ctx.includes("yaş") || ctx.includes("reşit");
+      if (!isAgeSelect) continue;
+
+      const opt = Array.from(sel.options).find((o) => {
+        const t = `${o.text} ${o.value}`.toLowerCase().trim();
+        return t === "evet" || t === "yes" || t.includes("18 yaşından büyüğüm") || t.includes("18 or older") || t.includes("onaylıyorum");
+      });
+      if (opt) {
+        clickedAgeElements.add(sel);
+        setNativeValue(sel, opt.value);
+        markFilled(sel);
+        acted = true;
+      }
+    }
+
+    // 4. Modal / popup / inline buttons and links
+    const candidates = queryAllDeep(
+      'button, a, [role="button"], input[type="button"], input[type="submit"], label'
+    );
+
+    const confirmPatterns = [
+      "18 yaşından büyüğüm",
+      "i am 18 or older",
+      "over 18",
+      "i confirm",
+      "onaylıyorum",
+      "evet",
+      "yes"
+    ];
+
+    for (const el of candidates) {
+      if (!isVisible(el) || clickedAgeElements.has(el)) continue;
+
+      const text = (el.textContent || el.value || el.getAttribute("aria-label") || "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!text || text.length > 60) continue;
+
+      const matched = confirmPatterns.some((p) => text === p || text.includes(p));
+      if (!matched) continue;
+
+      if (/gönder|submit|kayıt ol|register/.test(text)) continue;
+
+      clickedAgeElements.add(el);
+      el.click();
+      acted = true;
+    }
+
+    return acted;
+  }
+
+  function stopSniper() {
+    sniperStopped = true;
+    if (sniperTimerId !== null) {
+      clearTimeout(sniperTimerId);
+      sniperTimerId = null;
+    }
+    if (window !== window.top) {
+      try {
+        window.top.postMessage({ type: "IELTS_SNIPER_FOUND" }, "*");
+      } catch (_) {}
+    }
+  }
+
+  function handleSniper(settings) {
+    if (!settings.sniperMode || sniperStopped) return;
+    if (isBilkentPage() || isIdpNoSessionPage()) return;
+
+    const formElements = Array.from(document.querySelectorAll("input, select, textarea")).filter(
+      isFillableElement
+    );
+
+    if (formElements.length > 0 || tryPassAgeGate()) {
+      stopSniper();
+      return;
+    }
+
+    if (window === window.top && sniperTimerId === null) {
+      sniperTimerId = setTimeout(() => {
+        sniperTimerId = null;
+        if (!sniperStopped && currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
+          window.location.reload();
+        }
+      }, SNIPER_RELOAD_MS);
+    }
+  }
+
+  function detectGenderValue(text) {
+    const t = text.toLowerCase().trim();
+    if (/\bfemale\b/.test(t) || t.includes("kadın") || t.includes("kadin") || t === "k") {
+      return "female";
+    }
+    if (/\bmale\b/.test(t) || t.includes("erkek") || t === "e") {
+      return "male";
+    }
+    return null;
+  }
+
+  function matchGenderOption(text, targetGender) {
+    return detectGenderValue(text) === targetGender;
+  }
+
+  function matchEnglishYearsOption(optionText, yearsNum) {
+    const t = optionText.toLowerCase().trim();
+    if (!t || Number.isNaN(yearsNum)) return false;
+
+    const rangeMatch = t.match(/(\d+)\s*[-–]\s*(\d+)/);
+    if (rangeMatch) {
+      const min = Number(rangeMatch[1]);
+      const max = Number(rangeMatch[2]);
+      return yearsNum >= min && yearsNum <= max;
+    }
+
+    const plusMatch = t.match(/(\d+)\s*(\+|yıldan fazla|ve üzeri|or more|more|over)/);
+    if (plusMatch) {
+      return yearsNum >= Number(plusMatch[1]);
+    }
+
+    const lessMatch = t.match(/(less than|<|az)\s*(\d+)|(\d+)\s*(yıldan az|dan az|den az)/);
+    if (lessMatch) {
+      const limit = Number(lessMatch[2] || lessMatch[3]);
+      return yearsNum < limit;
+    }
+
+    const exactMatch = t.match(/\b(\d+)\b/);
+    if (exactMatch) {
+      return yearsNum === Number(exactMatch[1]);
+    }
+
+    return false;
+  }
+
+  function fillSelectElement(el, ctx, settings) {
+    const options = Array.from(el.options);
+    if (options.length === 0) return false;
+
+    if (/\b(cinsiyet|gender|sex)\b/.test(ctx)) {
+      const opt = options.find((o) => matchGenderOption(`${o.text} ${o.value}`, settings.gender));
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
+
+    if (/\b(gün|gun|day)\b/.test(ctx) && settings.birthDay) {
+      const dayNum = String(Number(settings.birthDay));
+      const dayPad = settings.birthDay.padStart(2, "0");
+      const opt = options.find(
+        (o) => o.value === dayPad || o.value === dayNum || o.text.trim() === dayPad || o.text.trim() === dayNum
+      );
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
+
+    if (/\b(ay|month)\b/.test(ctx) && settings.birthMonth) {
+      const monthNum = String(Number(settings.birthMonth));
+      const monthPad = settings.birthMonth.padStart(2, "0");
+      const monthNames = {
+        "01": ["ocak", "january", "jan"],
+        "02": ["şubat", "subat", "february", "feb"],
+        "03": ["mart", "march", "mar"],
+        "04": ["nisan", "april", "apr"],
+        "05": ["mayıs", "mayis", "may"],
+        "06": ["haziran", "june", "jun"],
+        "07": ["temmuz", "july", "jul"],
+        "08": ["ağustos", "agustos", "august", "aug"],
+        "09": ["eylül", "eylul", "september", "sep"],
+        "10": ["ekim", "october", "oct"],
+        "11": ["kasım", "kasim", "november", "nov"],
+        "12": ["aralık", "aralik", "december", "dec"]
+      }[monthPad] || [];
+
+      const opt = options.find((o) => {
+        const val = o.value.trim().toLowerCase();
+        const txt = o.text.trim().toLowerCase();
+        return (
+          val === monthPad ||
+          val === monthNum ||
+          txt === monthPad ||
+          txt === monthNum ||
+          monthNames.some((mn) => txt.includes(mn) || val.includes(mn))
+        );
+      });
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
+
+    if (/\b(yıl|yil|year)\b/.test(ctx) && !/(ingilizce|english|öğrenim|duration|süre)/.test(ctx) && settings.birthYear) {
+      const opt = options.find(
+        (o) => o.value.trim() === settings.birthYear || o.text.trim() === settings.birthYear
+      );
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
+
+    if (/(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(ctx) && settings.englishYears !== "") {
+      const yearsNum = Number(settings.englishYears);
+      const opt = options.find((o) => matchEnglishYearsOption(o.text, yearsNum));
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
+
+    return false;
+  }
+
+  function matchCustomDropdownOption(optText, ctx, settings) {
+    const t = optText.toLowerCase().trim();
+    if (!t) return false;
+
+    if (/\b(cinsiyet|gender|sex)\b/.test(ctx)) {
+      return matchGenderOption(t, settings.gender);
+    }
+    if (/\b(gün|gun|day)\b/.test(ctx) && settings.birthDay) {
+      return t === settings.birthDay.padStart(2, "0") || t === String(Number(settings.birthDay));
+    }
+    if (/\b(ay|month)\b/.test(ctx) && settings.birthMonth) {
+      const monthPad = settings.birthMonth.padStart(2, "0");
+      const monthNum = String(Number(settings.birthMonth));
+      const monthNames = {
+        "01": ["ocak", "january", "jan"],
+        "02": ["şubat", "subat", "february", "feb"],
+        "03": ["mart", "march", "mar"],
+        "04": ["nisan", "april", "apr"],
+        "05": ["mayıs", "mayis", "may"],
+        "06": ["haziran", "june", "jun"],
+        "07": ["temmuz", "july", "jul"],
+        "08": ["ağustos", "agustos", "august", "aug"],
+        "09": ["eylül", "eylul", "september", "sep"],
+        "10": ["ekim", "october", "oct"],
+        "11": ["kasım", "kasim", "november", "nov"],
+        "12": ["aralık", "aralik", "december", "dec"]
+      }[monthPad] || [];
+      return t === monthPad || t === monthNum || monthNames.some((mn) => t.includes(mn));
+    }
+    if (/\b(yıl|yil|year)\b/.test(ctx) && !/(ingilizce|english|öğrenim|duration|süre)/.test(ctx) && settings.birthYear) {
+      return t === settings.birthYear;
+    }
+    if (/(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(ctx) && settings.englishYears !== "") {
+      return matchEnglishYearsOption(t, Number(settings.englishYears));
+    }
+    return false;
+  }
+
+  function fillCustomCombobox(el, ctx, settings) {
+    const isKnownDropdown =
+      /\b(cinsiyet|gender|sex|gün|gun|day|ay|month|yıl|yil|year)\b/.test(ctx) ||
+      /(ingilizce|english|süre|sure|duration)/.test(ctx);
+    if (!isKnownDropdown) return false;
+
+    autoFilledElements.add(el);
+    el.click();
+    setTimeout(() => {
+      const options = queryAllDeep(
+        '[role="option"], [role="listbox"] li, .MuiMenuItem-root, .ant-select-item-option, .select2-results__option, .dropdown-item, [data-value]'
+      ).filter(isVisible);
+
+      const match = options.find((opt) =>
+        matchCustomDropdownOption(opt.textContent || opt.getAttribute("aria-label") || "", ctx, settings)
+      );
+      if (match) {
+        match.click();
+        markFilled(el);
+      }
+    }, 60);
+    return true;
+  }
+
+  function fillButtonChoiceGroups(settings) {
+    const buttons = queryAllDeep('button, [role="button"]').filter(isVisible);
+    for (const btn of buttons) {
+      if (autoFilledElements.has(btn) || userEditedElements.has(btn)) continue;
+      const txt = (btn.textContent || btn.getAttribute("aria-label") || "").toLowerCase().trim();
+      if (!txt || txt.length > 25) continue;
+
+      const container = btn.closest("div, fieldset, [role='group'], [role='listitem']");
+      if (!container || container.textContent.length > 250) continue;
+      const containerCtx = container.textContent.toLowerCase();
+
+      if (/(cinsiyet|gender|sex)/.test(containerCtx) && matchGenderOption(txt, settings.gender)) {
+        const groupKey = `btn-gender-${containerCtx.slice(0, 40)}`;
+        if (handledRadioGroups.has(groupKey)) continue;
+        handledRadioGroups.add(groupKey);
+        autoFilledElements.add(btn);
+        btn.click();
+        markFilled(btn);
+      }
+    }
+  }
+
+  function fillAriaRadios(settings) {
+    const ariaRadios = Array.from(document.querySelectorAll('[role="radio"]')).filter(isVisible);
+    for (const el of ariaRadios) {
+      if (autoFilledElements.has(el) || userEditedElements.has(el)) continue;
+
+      const group = el.closest('[role="radiogroup"]');
+      const groupCtx = (group ? group.textContent : getElementContext(el)).toLowerCase();
+      const optionText = (
+        el.getAttribute("aria-label") ||
+        el.getAttribute("data-value") ||
+        el.textContent ||
+        ""
+      )
+        .toLowerCase()
+        .trim();
+
+      const groupKey = group || groupCtx.slice(0, 60);
+      if (handledRadioGroups.has(groupKey)) continue;
+
+      if (/(cinsiyet|gender|sex)/.test(groupCtx) && matchGenderOption(optionText, settings.gender)) {
+        handledRadioGroups.add(groupKey);
+        autoFilledElements.add(el);
+        el.click();
+        markFilled(el);
+      } else if (
+        /(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(groupCtx) &&
+        settings.englishYears !== "" &&
+        matchEnglishYearsOption(optionText, Number(settings.englishYears))
+      ) {
+        handledRadioGroups.add(groupKey);
+        autoFilledElements.add(el);
+        el.click();
+        markFilled(el);
+      }
+    }
+  }
+
+  function fillAllFields(settings) {
+    fillAriaRadios(settings);
+    fillButtonChoiceGroups(settings);
+
+    const allElements = queryAllDeep(
+      'input, select, textarea, [role="textbox"][contenteditable="true"], [role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], .select2-selection, .react-select__control, .ant-select-selector'
+    ).filter(isFillableElement);
+
+    if (allElements.length === 0) return;
+
+    const contexts = new Map();
+    for (const el of allElements) {
+      contexts.set(el, getElementContext(el));
+    }
+
+    const hasSeparateLastName = Array.from(contexts.values()).some((ctx) =>
+      /(soyad|soyisim|last\s*name|lastname|surname|family\s*name)/.test(ctx)
+    );
+
+    for (const el of allElements) {
+      if (autoFilledElements.has(el) || userEditedElements.has(el)) continue;
+
+      const ctx = contexts.get(el);
+      const type = (el.type || "").toLowerCase();
+
+      if (isCustomDropdownElement(el) && el.tagName !== "INPUT") {
+        fillCustomCombobox(el, ctx, settings);
+        continue;
+      }
+
+      if (type === "radio") {
+        const groupKey = el.name || ctx;
+        if (handledRadioGroups.has(groupKey)) continue;
+
+        const optionText = getRadioOptionText(el);
+
+        if (/(cinsiyet|gender|sex)/.test(ctx) && matchGenderOption(optionText, settings.gender)) {
+          handledRadioGroups.add(groupKey);
+          if (!el.checked) setNativeChecked(el, true);
+          markFilled(el);
+          continue;
+        }
+        if (/(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(ctx) && settings.englishYears !== "") {
+          if (matchEnglishYearsOption(optionText, Number(settings.englishYears))) {
+            handledRadioGroups.add(groupKey);
+            if (!el.checked) setNativeChecked(el, true);
+            markFilled(el);
+          }
+        }
+        continue;
+      }
+
+      if (type === "checkbox") continue;
+
+      if (el.tagName === "SELECT") {
+        if (fillSelectElement(el, ctx, settings)) {
+          markFilled(el);
+        } else {
+          markUnmatched(el);
+        }
+        continue;
+      }
+
+      let valueToSet = null;
+
+      if (type === "email" || /(mail|eposta|e-posta)/.test(ctx)) {
+        valueToSet = settings.email;
+      } else if (type === "tel" || /\b(tel|telefon|telephone|phone|cep|gsm|mobile|cell|contact\s*number)\b/.test(ctx)) {
+        let phoneVal = settings.phone || "";
+        if (el.maxLength === 10 && phoneVal.startsWith("0") && phoneVal.length === 11) {
+          phoneVal = phoneVal.slice(1);
+        }
+        valueToSet = phoneVal;
+      } else if (type === "date" || /(doğum|dogum|birth|dob)/.test(ctx)) {
+        if (settings.birthYear && settings.birthMonth && settings.birthDay) {
+          const d = settings.birthDay.padStart(2, "0");
+          const m = settings.birthMonth.padStart(2, "0");
+          const ph = (el.placeholder || "").toLowerCase();
+          if (type === "date" || ph.includes("yyyy-mm") || ph.includes("yyyy-aa")) {
+            valueToSet = `${settings.birthYear}-${m}-${d}`;
+          } else if (ph.includes("/")) {
+            valueToSet = `${d}/${m}/${settings.birthYear}`;
+          } else {
+            valueToSet = `${d}.${m}.${settings.birthYear}`;
+          }
+        }
+      } else if (
+        el.maxLength === 11 ||
+        /(t\.?c\.?|kimlik|identity|passport|pasaport|national\s*id|document\s*number|citizenship)/.test(ctx) ||
+        /\bid\b/.test(ctx)
+      ) {
+        valueToSet = settings.idNumber;
+      } else if (/(ingilizce|english|süre|sure|duration|years|yıl|yil|how\s*long)/.test(ctx)) {
+        valueToSet = settings.englishYears;
+      } else if (/(soyad|soyisim|last\s*name|lastname|surname|family\s*name)/.test(ctx)) {
+        valueToSet = settings.lastName;
+      } else if (
+        /(ad\s*soyad|ad-soyad|isim\s*soyisim|full\s*name|fullname|name\s*surname|candidate\s*name|your\s*name)/.test(ctx)
+      ) {
+        valueToSet = `${settings.firstName} ${settings.lastName}`.trim();
+      } else if (/\b(ad|adınız|adiniz|isim|first\s*name|firstname|given\s*name|forename|name)\b/.test(ctx)) {
+        valueToSet = hasSeparateLastName
+          ? settings.firstName
+          : `${settings.firstName} ${settings.lastName}`.trim();
+      }
+
+      if (valueToSet !== null && valueToSet !== "") {
+        if (el.isContentEditable) {
+          el.textContent = valueToSet;
+          el.dispatchEvent(new Event("input", { bubbles: true }));
+          el.dispatchEvent(new Event("blur", { bubbles: true }));
+        } else if (el.value !== valueToSet) {
+          setNativeValue(el, valueToSet);
+        }
+        markFilled(el);
+      } else {
+        markUnmatched(el);
+      }
+    }
+  }
+
+  function runCycle() {
+    if (!currentSettings || !currentSettings.autoFillEnabled) return;
+    if (handleIdpNoSession(currentSettings)) return;
+    if (handleBilkentPage(currentSettings)) return;
+    tryPassAgeGate();
+    handleSniper(currentSettings);
+    fillAllFields(currentSettings);
+  }
+
+  function scheduleCycle() {
+    if (fillScheduled) return;
+    fillScheduled = true;
+    requestAnimationFrame(() => {
+      fillScheduled = false;
+      runCycle();
+    });
+  }
+
+  function startObserver() {
+    if (observerStarted || !document.body) return;
+    observerStarted = true;
+
+    const observer = new MutationObserver(() => {
+      scheduleCycle();
+    });
+    observer.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["hidden", "disabled"]
+    });
+  }
+
+  document.addEventListener(
+    "input",
+    (e) => {
+      if (e.isTrusted && e.target) {
+        userEditedElements.add(e.target);
+      }
+    },
+    true
+  );
+
+  document.addEventListener(
+    "change",
+    (e) => {
+      if (e.isTrusted && e.target) {
+        userEditedElements.add(e.target);
+        if (e.target.type === "radio" && e.target.name) {
+          handledRadioGroups.add(e.target.name);
+        }
+      }
+    },
+    true
+  );
+
+  if (window === window.top) {
+    window.addEventListener("message", (event) => {
+      if (event.data && event.data.type === "IELTS_SNIPER_FOUND") {
+        stopSniper();
+      }
+    });
+  }
+
+  chrome.storage.onChanged.addListener((_, areaName) => {
+    if (areaName !== "local") return;
+    chrome.storage.local.get(null, (settings) => {
+      currentSettings = settings;
+      if (currentSettings && currentSettings.autoFillEnabled) {
+        sniperStopped = false;
+        startObserver();
+        runCycle();
+      } else {
+        stopSniper();
+      }
+    });
+  });
+
+  chrome.storage.local.get(null, (settings) => {
+    if (!settings || !settings.autoFillEnabled) return;
+    currentSettings = settings;
+    startObserver();
+    runCycle();
+  });
+})();
