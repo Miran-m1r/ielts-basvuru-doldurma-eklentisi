@@ -13,6 +13,7 @@
   const UNMATCHED_BORDER = "2px solid #dc3545";
 
   const clickedAgeElements = new WeakSet();
+  const clickedNextButtons = new WeakSet();
   const autoFilledElements = new WeakSet();
   const userEditedElements = new WeakSet();
   const handledRadioGroups = new Set();
@@ -963,6 +964,57 @@
     }
   }
 
+  function tryClickNextButton() {
+    const allFields = queryAllDeep("input, select, textarea").filter(isFillableElement);
+    const hasEmptyRequired = allFields.some((el) => {
+      if (!el.required && el.getAttribute("aria-required") !== "true") return false;
+      if (el.type === "radio" || el.type === "checkbox") return false;
+      return (el.value || "").trim() === "";
+    });
+    if (hasEmptyRequired) return;
+
+    const buttons = queryAllDeep(
+      'button, input[type="button"], input[type="submit"], a[role="button"], [role="button"]'
+    ).filter(isVisible);
+
+    const nextPatterns = [
+      "next",
+      "next step",
+      "continue",
+      "proceed",
+      "ileri",
+      "devam",
+      "devam et",
+      "sonraki",
+      "sonraki adım"
+    ];
+    const forbiddenPatterns =
+      /(submit|finish|complete|confirm|book|pay|payment|checkout|register|send|save|done|gönder|gonder|bitir|tamamla|onayla|kayıt ol|kayit ol|kaydet|öde|ödeme|rezerve|satın al)/i;
+
+    for (const btn of buttons) {
+      if (clickedNextButtons.has(btn) || btn.disabled) continue;
+
+      const text = (btn.textContent || btn.value || btn.getAttribute("aria-label") || "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+
+      if (!text || text.length > 30) continue;
+      if (forbiddenPatterns.test(text)) continue;
+
+      const isNext = nextPatterns.some((p) => text === p || text.startsWith(`${p} `));
+      if (!isNext) continue;
+
+      clickedNextButtons.add(btn);
+      setTimeout(() => {
+        if (isVisible(btn) && !btn.disabled) {
+          btn.click();
+        }
+      }, 250);
+      break;
+    }
+  }
+
   function runCycle() {
     if (!currentSettings || !currentSettings.autoFillEnabled) return;
     if (isLoginScreen()) {
@@ -975,6 +1027,7 @@
     tryPassAgeGate();
     handleSniper(currentSettings);
     fillAllFields(currentSettings);
+    tryClickNextButton();
   }
 
   function scheduleCycle() {
