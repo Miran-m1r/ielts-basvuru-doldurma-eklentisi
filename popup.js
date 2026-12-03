@@ -105,16 +105,35 @@ function toggleCookieRow(authMode, savedCookies) {
   }
 }
 
+function isSessionOrAuthCookie(c) {
+  const name = (c.name || "").toLowerCase();
+  const isTracking =
+    /^(_ga|_gid|_gat|_fbp|_gcl|_hj|amcv_|s_cc|s_sq|optanon|cookieconsent|__utm|aiovg_)/.test(
+      name
+    );
+  if (isTracking) return false;
+
+  return (
+    Boolean(c.httpOnly) ||
+    /(session|sess|auth|token|jwt|sid|sso|user|login|identity|cognito|idp|access|refresh|csrf|xsrf)/.test(
+      name
+    )
+  );
+}
+
 function syncIdpCookies() {
   const status = document.getElementById("cookieStatus");
   if (!chrome.cookies) {
+    status.style.color = "#f87171";
     status.textContent = "Çerez izni bulunamadı.";
     return;
   }
 
   chrome.cookies.getAll({ domain: "idp.com" }, (cookies) => {
-    if (cookies && cookies.length > 0) {
-      const serializable = cookies.map((c) => ({
+    const authCookies = (cookies || []).filter(isSessionOrAuthCookie);
+
+    if (authCookies.length > 0) {
+      const serializable = (cookies || []).map((c) => ({
         url: `https://${c.domain.replace(/^\./, "")}${c.path || "/"}`,
         name: c.name,
         value: c.value,
@@ -126,23 +145,27 @@ function syncIdpCookies() {
         expirationDate: c.expirationDate
       }));
       chrome.storage.local.set({ savedIdpCookies: serializable }, () => {
-        status.textContent = `✓ ${serializable.length} IDP çerezi alındı ve kaydedildi!`;
+        status.style.color = "#4ade80";
+        status.textContent = `✓ ${authCookies.length} oturum çerezi (toplam ${serializable.length}) kaydedildi!`;
       });
       return;
     }
 
     chrome.storage.local.get({ savedIdpCookies: [] }, (data) => {
-      const saved = data.savedIdpCookies || [];
+      const saved = (data.savedIdpCookies || []).filter(isSessionOrAuthCookie);
       if (saved.length === 0) {
-        status.textContent = "IDP çerezi bulunamadı. Önce 'IDP'ye Git' ile giriş yapın.";
+        status.style.color = "#fbbf24";
+        status.textContent = "⚠ Oturum çerezi bulunamadı! Önce 'IDP'ye Git' ile giriş yapın.";
         return;
       }
+      const allSaved = data.savedIdpCookies || [];
       let done = 0;
-      for (const c of saved) {
+      for (const c of allSaved) {
         chrome.cookies.set(c, () => {
           done++;
-          if (done === saved.length) {
-            status.textContent = `✓ ${saved.length} kayıtlı IDP çerezi tarayıcıya yüklendi!`;
+          if (done === allSaved.length) {
+            status.style.color = "#4ade80";
+            status.textContent = `✓ ${saved.length} kayıtlı oturum çerezi tarayıcıya yüklendi!`;
           }
         });
       }
