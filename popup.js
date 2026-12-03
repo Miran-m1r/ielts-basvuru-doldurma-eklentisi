@@ -54,7 +54,7 @@ function loadSettings() {
       email: "",
       birthDay: "01",
       birthMonth: "01",
-      birthYear: "2005",
+      birthYear: "2008",
       idNumber: "",
       englishYears: "",
       preferredTime: "any",
@@ -70,7 +70,7 @@ function loadSettings() {
       document.getElementById("email").value = data.email || "";
       document.getElementById("birthDay").value = data.birthDay || "01";
       document.getElementById("birthMonth").value = data.birthMonth || "01";
-      document.getElementById("birthYear").value = data.birthYear || "2005";
+      document.getElementById("birthYear").value = data.birthYear || "2008";
       document.getElementById("idNumber").value = data.idNumber || "";
       document.getElementById("englishYears").value = data.englishYears || "";
       document.getElementById("preferredTime").value = data.preferredTime || "any";
