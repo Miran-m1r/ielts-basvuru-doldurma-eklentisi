@@ -515,8 +515,19 @@
     }
   }
 
+  function isSniperAllowedHost() {
+    const host = window.location.hostname.toLowerCase();
+    return (
+      host.includes("prep.bilkent.edu.tr") ||
+      host === "bxsearch.ielts.idp.com" ||
+      host === "localhost" ||
+      host === "127.0.0.1"
+    );
+  }
+
   function handleSniper(settings) {
     if (!settings.sniperMode || sniperStopped) return;
+    if (!isSniperAllowedHost()) return;
     if (isBilkentPage() || isIdpNoSessionPage()) return;
 
     const formElements = Array.from(document.querySelectorAll("input, select, textarea")).filter(
