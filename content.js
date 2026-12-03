@@ -1032,9 +1032,49 @@
     }
   }
 
+  function tryGuestSkipOnLogin() {
+    const candidates = queryAllDeep(
+      'button, a, [role="button"], input[type="button"], input[type="submit"]'
+    ).filter(isVisible);
+
+    const guestPatterns = [
+      "continue as guest",
+      "book as guest",
+      "checkout as guest",
+      "continue without",
+      "skip",
+      "guest",
+      "misafir olarak devam et",
+      "misafir",
+      "üye olmadan devam et",
+      "uye olmadan devam et",
+      "oturum açmadan devam et",
+      "oturum acmadan devam et",
+      "giriş yapmadan devam et"
+    ];
+
+    for (const el of candidates) {
+      if (clickedNextButtons.has(el) || el.disabled) continue;
+      const text = (el.textContent || el.value || el.getAttribute("aria-label") || "")
+        .toLowerCase()
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!text || text.length > 50) continue;
+      if (guestPatterns.some((p) => text === p || text.includes(p))) {
+        clickedNextButtons.add(el);
+        el.click();
+        return true;
+      }
+    }
+    return false;
+  }
+
   function runCycle() {
     if (!currentSettings || !currentSettings.autoFillEnabled) return;
     if (isLoginScreen()) {
+      if ((currentSettings.authMode || "guest") === "guest" && tryGuestSkipOnLogin()) {
+        return;
+      }
       stopSniper();
       showLoginWarningBadge();
       return;

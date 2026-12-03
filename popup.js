@@ -63,6 +63,8 @@ function loadSettings() {
       targetDate: "",
       scheduledStartTime: "",
       reloadIntervalMs: "600",
+      authMode: "guest",
+      savedIdpCookies: [],
       autoFillEnabled: true,
       sniperMode: false
     },
@@ -83,11 +85,69 @@ function loadSettings() {
       document.getElementById("targetDate").value = data.targetDate || "";
       document.getElementById("scheduledStartTime").value = data.scheduledStartTime || "";
       document.getElementById("reloadIntervalMs").value = data.reloadIntervalMs || "600";
+      document.getElementById("authMode").value = data.authMode || "guest";
       document.getElementById("autoFillEnabled").checked =
         data.autoFillEnabled !== undefined ? Boolean(data.autoFillEnabled) : true;
       document.getElementById("sniperMode").checked = Boolean(data.sniperMode);
+      toggleCookieRow(data.authMode || "guest", data.savedIdpCookies || []);
     }
   );
+}
+
+function toggleCookieRow(authMode, savedCookies) {
+  const row = document.getElementById("cookieRow");
+  const status = document.getElementById("cookieStatus");
+  const show = authMode === "login";
+  row.style.display = show ? "grid" : "none";
+  status.style.display = show ? "block" : "none";
+  if (show && Array.isArray(savedCookies) && savedCookies.length > 0) {
+    status.textContent = `✓ Kayıtlı ${savedCookies.length} IDP çerezi hazır.`;
+  }
+}
+
+function syncIdpCookies() {
+  const status = document.getElementById("cookieStatus");
+  if (!chrome.cookies) {
+    status.textContent = "Çerez izni bulunamadı.";
+    return;
+  }
+
+  chrome.cookies.getAll({ domain: "idp.com" }, (cookies) => {
+    if (cookies && cookies.length > 0) {
+      const serializable = cookies.map((c) => ({
+        url: `https://${c.domain.replace(/^\./, "")}${c.path || "/"}`,
+        name: c.name,
+        value: c.value,
+        domain: c.domain,
+        path: c.path,
+        secure: c.secure,
+        httpOnly: c.httpOnly,
+        sameSite: c.sameSite,
+        expirationDate: c.expirationDate
+      }));
+      chrome.storage.local.set({ savedIdpCookies: serializable }, () => {
+        status.textContent = `✓ ${serializable.length} IDP çerezi alındı ve kaydedildi!`;
+      });
+      return;
+    }
+
+    chrome.storage.local.get({ savedIdpCookies: [] }, (data) => {
+      const saved = data.savedIdpCookies || [];
+      if (saved.length === 0) {
+        status.textContent = "IDP çerezi bulunamadı. Önce 'IDP'ye Git' ile giriş yapın.";
+        return;
+      }
+      let done = 0;
+      for (const c of saved) {
+        chrome.cookies.set(c, () => {
+          done++;
+          if (done === saved.length) {
+            status.textContent = `✓ ${saved.length} kayıtlı IDP çerezi tarayıcıya yüklendi!`;
+          }
+        });
+      }
+    });
+  });
 }
 
 function saveSettings(event) {
@@ -114,6 +174,7 @@ function saveSettings(event) {
     targetDate: document.getElementById("targetDate").value.trim(),
     scheduledStartTime: document.getElementById("scheduledStartTime").value.trim(),
     reloadIntervalMs,
+    authMode: document.getElementById("authMode").value || "guest",
     autoFillEnabled: document.getElementById("autoFillEnabled").checked,
     sniperMode: document.getElementById("sniperMode").checked
   };
@@ -131,4 +192,13 @@ document.addEventListener("DOMContentLoaded", () => {
   populateDateDropdowns();
   loadSettings();
   document.getElementById("settingsForm").addEventListener("submit", saveSettings);
+  document.getElementById("authMode").addEventListener("change", (e) => {
+    chrome.storage.local.get({ savedIdpCookies: [] }, (data) => {
+      toggleCookieRow(e.target.value, data.savedIdpCookies || []);
+    });
+  });
+  document.getElementById("openIdpBtn").addEventListener("click", () => {
+    chrome.tabs.create({ url: "https://ielts.idp.com/" });
+  });
+  document.getElementById("syncCookiesBtn").addEventListener("click", syncIdpCookies);
 });

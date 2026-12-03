@@ -6,7 +6,11 @@
   "permissions": [
     "storage",
     "activeTab",
-    "scripting"
+    "scripting",
+    "cookies"
+  ],
+  "host_permissions": [
+    "https://*.idp.com/*"
   ],
   "action": {
     "default_popup": "popup.html",
