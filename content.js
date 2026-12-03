@@ -973,7 +973,7 @@
     if (hasEmptyRequired) return;
 
     const buttons = queryAllDeep(
-      'button, input[type="button"], input[type="submit"], a[role="button"], [role="button"]'
+      'button, input[type="button"], input[type="submit"], a[role="button"], [role="button"], a'
     ).filter(isVisible);
 
     const nextPatterns = [
@@ -987,22 +987,40 @@
       "sonraki",
       "sonraki adım"
     ];
-    const forbiddenPatterns =
-      /(submit|finish|complete|confirm|book|pay|payment|checkout|register|send|save|done|gönder|gonder|bitir|tamamla|onayla|kayıt ol|kayit ol|kaydet|öde|ödeme|rezerve|satın al)/i;
+
+    const preFormPatterns = [
+      ...nextPatterns,
+      "book",
+      "book test",
+      "book now",
+      "select",
+      "start",
+      "apply",
+      "başla",
+      "başvur"
+    ];
+
+    const isPreFormPage = allFields.length === 0 && isIdpPage() && !isIdpNoSessionPage();
+    const activePatterns = isPreFormPage ? preFormPatterns : nextPatterns;
+
+    const forbiddenPatterns = isPreFormPage
+      ? /(pay|payment|checkout|login|log in|sign in|giriş|oturum|cancel|back|geri|iptal)/i
+      : /(submit|finish|complete|confirm|book|pay|payment|checkout|register|send|save|done|gönder|gonder|bitir|tamamla|onayla|kayıt ol|kayit ol|kaydet|öde|ödeme|rezerve|satın al)/i;
 
     for (const btn of buttons) {
       if (clickedNextButtons.has(btn) || btn.disabled) continue;
+      if (btn.tagName === "A" && !btn.getAttribute("role") && !isPreFormPage) continue;
 
       const text = (btn.textContent || btn.value || btn.getAttribute("aria-label") || "")
         .toLowerCase()
         .replace(/\s+/g, " ")
         .trim();
 
-      if (!text || text.length > 30) continue;
+      if (!text || text.length > 35) continue;
       if (forbiddenPatterns.test(text)) continue;
 
-      const isNext = nextPatterns.some((p) => text === p || text.startsWith(`${p} `));
-      if (!isNext) continue;
+      const isMatch = activePatterns.some((p) => text === p || text.startsWith(`${p} `));
+      if (!isMatch) continue;
 
       clickedNextButtons.add(btn);
       setTimeout(() => {
