@@ -265,7 +265,7 @@
         bilkentNextIndex: (idx + 1) % links.length
       },
       () => {
-        targetLink.click();
+        window.location.href = targetLink.href;
       }
     );
     return true;
@@ -1031,6 +1031,9 @@
       }
     });
   }
+
+  window.addEventListener("hashchange", scheduleCycle);
+  window.addEventListener("popstate", scheduleCycle);
 
   chrome.storage.onChanged.addListener((_, areaName) => {
     if (areaName !== "local") return;
