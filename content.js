@@ -850,9 +850,15 @@
           }
         }
       } else if (
-        el.maxLength === 11 ||
-        /(t\.?c\.?|kimlik|identity|passport|pasaport|national\s*id|document\s*number|citizenship)/.test(ctx) ||
-        /\bid\b/.test(ctx)
+        /(bilkent\s*id|bilkent\s*no|öğrenci\s*no|ogrenci\s*no|öğrenci\s*numarası|ogrenci\s*numarasi|student\s*id|student\s*no|student\s*number|okul\s*no)/.test(ctx) &&
+        !/(t\.?c\.?|kimlik|pasaport|passport|national)/.test(ctx)
+      ) {
+        valueToSet = settings.studentId;
+      } else if (
+        !/(bilkent|öğrenci|ogrenci|student|okul)/.test(ctx) &&
+        (el.maxLength === 11 ||
+          /(t\.?c\.?|kimlik|identity|passport|pasaport|national\s*id|document\s*number|citizenship)/.test(ctx) ||
+          /\bid\b/.test(ctx))
       ) {
         valueToSet = settings.idNumber;
       } else if (/(ingilizce|english|süre|sure|duration|years|yıl|yil|how\s*long)/.test(ctx)) {

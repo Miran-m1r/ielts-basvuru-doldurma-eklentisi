@@ -56,6 +56,7 @@ function loadSettings() {
       birthMonth: "01",
       birthYear: "2008",
       idNumber: "",
+      studentId: "",
       englishYears: "",
       preferredTime: "any",
       targetDate: "",
@@ -74,6 +75,7 @@ function loadSettings() {
       document.getElementById("birthMonth").value = data.birthMonth || "01";
       document.getElementById("birthYear").value = data.birthYear || "2008";
       document.getElementById("idNumber").value = data.idNumber || "";
+      document.getElementById("studentId").value = data.studentId || "";
       document.getElementById("englishYears").value = data.englishYears || "";
       document.getElementById("preferredTime").value = data.preferredTime || "any";
       document.getElementById("targetDate").value = data.targetDate || "";
@@ -103,6 +105,7 @@ function saveSettings(event) {
     birthMonth: document.getElementById("birthMonth").value,
     birthYear: document.getElementById("birthYear").value,
     idNumber: document.getElementById("idNumber").value.trim(),
+    studentId: document.getElementById("studentId").value.trim(),
     englishYears: document.getElementById("englishYears").value.trim(),
     preferredTime: document.getElementById("preferredTime").value || "any",
     targetDate: document.getElementById("targetDate").value.trim(),
