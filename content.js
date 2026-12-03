@@ -520,8 +520,6 @@
     const host = window.location.hostname.toLowerCase();
     return (
       host.includes("prep.bilkent.edu.tr") ||
-      host === "ielts.idp.com" ||
-      host.endsWith(".ielts.idp.com") ||
       host === "localhost" ||
       host === "127.0.0.1"
     );
