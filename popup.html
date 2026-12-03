@@ -41,7 +41,18 @@
 
       <div class="field">
         <label for="phone">Telefon No</label>
-        <input type="tel" id="phone" placeholder="05XXXXXXXXX" />
+        <div class="phone-row">
+          <select id="countryCode" aria-label="Ülke Kodu">
+            <option value="+90">+90 (TR)</option>
+            <option value="+994">+994 (AZ)</option>
+            <option value="+44">+44 (UK)</option>
+            <option value="+1">+1 (US/CA)</option>
+            <option value="+49">+49 (DE)</option>
+            <option value="+31">+31 (NL)</option>
+            <option value="+33">+33 (FR)</option>
+          </select>
+          <input type="tel" id="phone" placeholder="05XXXXXXXXX" />
+        </div>
       </div>
 
       <div class="field">

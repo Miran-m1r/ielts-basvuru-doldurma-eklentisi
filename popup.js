@@ -50,6 +50,7 @@ function loadSettings() {
       firstName: "",
       lastName: "",
       gender: "male",
+      countryCode: "+90",
       phone: "",
       email: "",
       birthDay: "01",
@@ -69,6 +70,7 @@ function loadSettings() {
       document.getElementById("firstName").value = data.firstName || "";
       document.getElementById("lastName").value = data.lastName || "";
       document.getElementById("gender").value = data.gender || "male";
+      document.getElementById("countryCode").value = data.countryCode || "+90";
       document.getElementById("phone").value = data.phone || "";
       document.getElementById("email").value = data.email || "";
       document.getElementById("birthDay").value = data.birthDay || "01";
@@ -99,6 +101,7 @@ function saveSettings(event) {
     firstName: document.getElementById("firstName").value.trim(),
     lastName: document.getElementById("lastName").value.trim(),
     gender: document.getElementById("gender").value,
+    countryCode: document.getElementById("countryCode").value || "+90",
     phone: document.getElementById("phone").value.trim(),
     email: document.getElementById("email").value.trim(),
     birthDay: document.getElementById("birthDay").value,

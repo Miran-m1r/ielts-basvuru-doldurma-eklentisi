@@ -561,9 +561,39 @@
     return false;
   }
 
+  function matchCountryCodeText(text, countryCode) {
+    const code = (countryCode || "+90").trim();
+    const digits = code.replace(/\D/g, "");
+    const t = text.toLowerCase().trim();
+    if (!t) return false;
+    if (t.includes(code)) return true;
+    if (digits && new RegExp(`(^|\\D)${digits}(\\D|$)`).test(t)) return true;
+    if (code === "+90" && (t.includes("türkiye") || t.includes("turkiye") || t.includes("turkey"))) {
+      return true;
+    }
+    return false;
+  }
+
+  function isCountryCodeSelect(el, ctx) {
+    if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code|alan\s*kodu|prefix)/.test(ctx)) {
+      return true;
+    }
+    const opts = Array.from(el.options || []);
+    return opts.some((o) => /\+90|\+44|\+49/.test(o.text) || /\+90|\+44|\+49/.test(o.value));
+  }
+
   function fillSelectElement(el, ctx, settings) {
     const options = Array.from(el.options);
     if (options.length === 0) return false;
+
+    if (isCountryCodeSelect(el, ctx)) {
+      const code = settings.countryCode || "+90";
+      const opt = options.find((o) => matchCountryCodeText(`${o.text} ${o.value}`, code));
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
 
     if (/\b(cinsiyet|gender|sex)\b/.test(ctx)) {
       const opt = options.find((o) => matchGenderOption(`${o.text} ${o.value}`, settings.gender));
@@ -646,6 +676,9 @@
     const t = optText.toLowerCase().trim();
     if (!t) return false;
 
+    if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code|alan\s*kodu|prefix)/.test(ctx)) {
+      return matchCountryCodeText(t, settings.countryCode || "+90");
+    }
     if (/\b(cinsiyet|gender|sex)\b/.test(ctx)) {
       return matchGenderOption(t, settings.gender);
     }
@@ -683,7 +716,7 @@
   function fillCustomCombobox(el, ctx, settings) {
     const isKnownDropdown =
       /\b(cinsiyet|gender|sex|gün|gun|day|ay|month|yıl|yil|year)\b/.test(ctx) ||
-      /(ingilizce|english|süre|sure|duration)/.test(ctx);
+      /(ingilizce|english|süre|sure|duration|ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code)/.test(ctx);
     if (!isKnownDropdown) return false;
 
     autoFilledElements.add(el);
@@ -781,6 +814,11 @@
     const hasSeparateLastName = Array.from(contexts.values()).some((ctx) =>
       /(soyad|soyisim|last\s*name|lastname|surname|family\s*name)/.test(ctx)
     );
+    const hasCountryCodeField = Array.from(contexts.entries()).some(
+      ([node, ctx]) =>
+        (node.tagName === "SELECT" && isCountryCodeSelect(node, ctx)) ||
+        /(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code)/.test(ctx)
+    );
 
     for (const el of allElements) {
       if (autoFilledElements.has(el) || userEditedElements.has(el)) continue;
@@ -832,7 +870,7 @@
         valueToSet = settings.email;
       } else if (type === "tel" || /\b(tel|telefon|telephone|phone|cep|gsm|mobile|cell|contact\s*number)\b/.test(ctx)) {
         let phoneVal = settings.phone || "";
-        if (el.maxLength === 10 && phoneVal.startsWith("0") && phoneVal.length === 11) {
+        if ((el.maxLength === 10 || hasCountryCodeField) && phoneVal.startsWith("0") && phoneVal.length === 11) {
           phoneVal = phoneVal.slice(1);
         }
         valueToSet = phoneVal;

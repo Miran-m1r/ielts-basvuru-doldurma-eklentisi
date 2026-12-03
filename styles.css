@@ -95,6 +95,12 @@ select:focus {
   gap: 6px;
 }
 
+.phone-row {
+  display: grid;
+  grid-template-columns: 105px 1fr;
+  gap: 6px;
+}
+
 .toggle-row {
   display: flex;
   align-items: center;
