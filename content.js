@@ -137,7 +137,7 @@
     const tag = el.tagName;
     if (tag === "SELECT" || tag === "TEXTAREA") return true;
     if (tag === "INPUT") {
-      const ignored = ["hidden", "submit", "button", "reset", "image", "file"];
+      const ignored = ["hidden", "submit", "button", "reset", "image", "file", "password"];
       return !ignored.includes((el.type || "text").toLowerCase());
     }
     if (el.isContentEditable && (el.getAttribute("role") || "").toLowerCase() === "textbox") {
@@ -153,6 +153,30 @@
 
   function isIdpPage() {
     return window.location.hostname.includes("ielts.idp.com");
+  }
+
+  function isLoginScreen() {
+    const hasPasswordInput = queryAllDeep('input[type="password"]').some(isVisible);
+    if (hasPasswordInput) return true;
+
+    const url = window.location.href.toLowerCase();
+    const isAuthUrl = /(\/login|\/signin|\/sign-in|\/auth|oturum|giris)/.test(url);
+    if (!isAuthUrl) return false;
+
+    const text = (document.body ? document.body.innerText : "").toLowerCase();
+    return /(sign in|log in|oturum aç|giriş yap|password|şifre)/.test(text);
+  }
+
+  function showLoginWarningBadge() {
+    if (window !== window.top || !document.body) return;
+    let badge = document.getElementById("ielts-login-warn-badge");
+    if (badge) return;
+    badge = document.createElement("div");
+    badge.id = "ielts-login-warn-badge";
+    badge.style.cssText =
+      "position:fixed;bottom:14px;right:14px;z-index:999999;background:#7f1d1d;color:#fef2f2;border:1px solid #f87171;border-radius:8px;padding:10px 14px;font:600 12.5px/1.4 -apple-system,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,0.3);";
+    badge.textContent = "⚠️ Oturum açma ekranı algılandı — Sniper durduruldu. Giriş yapın, form açılınca otomatik dolacaktır.";
+    document.body.appendChild(badge);
   }
 
   function isIdpNoSessionPage() {
@@ -930,6 +954,11 @@
 
   function runCycle() {
     if (!currentSettings || !currentSettings.autoFillEnabled) return;
+    if (isLoginScreen()) {
+      stopSniper();
+      showLoginWarningBadge();
+      return;
+    }
     if (handleIdpNoSession(currentSettings)) return;
     if (handleBilkentPage(currentSettings)) return;
     tryPassAgeGate();
