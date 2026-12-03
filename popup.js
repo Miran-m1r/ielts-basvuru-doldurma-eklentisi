@@ -60,6 +60,7 @@ function loadSettings() {
       preferredTime: "any",
       targetDate: "",
       scheduledStartTime: "",
+      reloadIntervalMs: "600",
       autoFillEnabled: true,
       sniperMode: false
     },
@@ -77,6 +78,7 @@ function loadSettings() {
       document.getElementById("preferredTime").value = data.preferredTime || "any";
       document.getElementById("targetDate").value = data.targetDate || "";
       document.getElementById("scheduledStartTime").value = data.scheduledStartTime || "";
+      document.getElementById("reloadIntervalMs").value = data.reloadIntervalMs || "600";
       document.getElementById("autoFillEnabled").checked =
         data.autoFillEnabled !== undefined ? Boolean(data.autoFillEnabled) : true;
       document.getElementById("sniperMode").checked = Boolean(data.sniperMode);
@@ -86,6 +88,10 @@ function loadSettings() {
 
 function saveSettings(event) {
   event.preventDefault();
+
+  const rawInterval = Number(document.getElementById("reloadIntervalMs").value.trim());
+  const reloadIntervalMs =
+    Number.isFinite(rawInterval) && rawInterval >= 100 ? String(Math.round(rawInterval)) : "600";
 
   const settings = {
     firstName: document.getElementById("firstName").value.trim(),
@@ -101,6 +107,7 @@ function saveSettings(event) {
     preferredTime: document.getElementById("preferredTime").value || "any",
     targetDate: document.getElementById("targetDate").value.trim(),
     scheduledStartTime: document.getElementById("scheduledStartTime").value.trim(),
+    reloadIntervalMs,
     autoFillEnabled: document.getElementById("autoFillEnabled").checked,
     sniperMode: document.getElementById("sniperMode").checked
   };

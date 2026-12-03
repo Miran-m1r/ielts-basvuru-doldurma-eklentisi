@@ -79,9 +79,15 @@
         </div>
       </div>
 
-      <div class="field">
-        <label for="scheduledStartTime">Başvuru Açılış Saati (Opsiyonel — 2 sn önce başlar)</label>
-        <input type="time" id="scheduledStartTime" step="1" />
+      <div class="row">
+        <div class="field">
+          <label for="scheduledStartTime">Açılış Saati (Opsiyonel)</label>
+          <input type="time" id="scheduledStartTime" step="1" />
+        </div>
+        <div class="field">
+          <label for="reloadIntervalMs">Yenileme Hızı (ms)</label>
+          <input type="number" id="reloadIntervalMs" min="100" max="10000" step="50" placeholder="600" />
+        </div>
       </div>
 
       <div class="toggle-row">
@@ -98,7 +104,7 @@
       <div class="toggle-row">
         <div class="toggle-text">
           <span class="toggle-title">Sniper Modu (Otomatik Yenileme)</span>
-          <span class="toggle-desc">Form yoksa 400ms'de bir yeniler</span>
+          <span class="toggle-desc">Form yoksa seçilen ms'de (varsayılan 600ms) yeniler</span>
         </div>
         <label class="switch">
           <input type="checkbox" id="sniperMode" />

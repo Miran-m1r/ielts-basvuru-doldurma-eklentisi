@@ -1,8 +1,13 @@
 (() => {
   "use strict";
 
-  const SNIPER_RELOAD_MS = 400;
+  const DEFAULT_SNIPER_RELOAD_MS = 600;
   const SNIPER_PRE_START_MS = 2000;
+
+  function getSniperReloadMs(settings) {
+    const val = Number(settings && settings.reloadIntervalMs);
+    return Number.isFinite(val) && val >= 100 ? Math.round(val) : DEFAULT_SNIPER_RELOAD_MS;
+  }
   const BILKENT_FALLBACK_URL = "https://prep.bilkent.edu.tr/ielts-kayit/";
   const FILLED_BG = "#d4edda";
   const UNMATCHED_BORDER = "2px solid #dc3545";
@@ -218,7 +223,7 @@
             if (!sniperStopped && currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
               window.location.reload();
             }
-          }, SNIPER_RELOAD_MS);
+          }, getSniperReloadMs(settings));
         }
       }
       return true;
@@ -252,7 +257,7 @@
           const backUrl = settings.lastBilkentUrl || BILKENT_FALLBACK_URL;
           window.location.href = backUrl;
         }
-      }, SNIPER_RELOAD_MS);
+      }, getSniperReloadMs(settings));
     }
     return true;
   }
@@ -507,7 +512,7 @@
         if (!sniperStopped && currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
           window.location.reload();
         }
-      }, SNIPER_RELOAD_MS);
+      }, getSniperReloadMs(settings));
     }
   }
 
