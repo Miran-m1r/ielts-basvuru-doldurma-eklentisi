@@ -59,6 +59,7 @@ function loadSettings() {
       englishYears: "",
       preferredTime: "any",
       targetDate: "",
+      scheduledStartTime: "",
       autoFillEnabled: true,
       sniperMode: false
     },
@@ -75,6 +76,7 @@ function loadSettings() {
       document.getElementById("englishYears").value = data.englishYears || "";
       document.getElementById("preferredTime").value = data.preferredTime || "any";
       document.getElementById("targetDate").value = data.targetDate || "";
+      document.getElementById("scheduledStartTime").value = data.scheduledStartTime || "";
       document.getElementById("autoFillEnabled").checked =
         data.autoFillEnabled !== undefined ? Boolean(data.autoFillEnabled) : true;
       document.getElementById("sniperMode").checked = Boolean(data.sniperMode);
@@ -98,6 +100,7 @@ function saveSettings(event) {
     englishYears: document.getElementById("englishYears").value.trim(),
     preferredTime: document.getElementById("preferredTime").value || "any",
     targetDate: document.getElementById("targetDate").value.trim(),
+    scheduledStartTime: document.getElementById("scheduledStartTime").value.trim(),
     autoFillEnabled: document.getElementById("autoFillEnabled").checked,
     sniperMode: document.getElementById("sniperMode").checked
   };

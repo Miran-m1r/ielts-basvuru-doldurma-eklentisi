@@ -2,6 +2,7 @@
   "use strict";
 
   const SNIPER_RELOAD_MS = 400;
+  const SNIPER_PRE_START_MS = 2000;
   const BILKENT_FALLBACK_URL = "https://prep.bilkent.edu.tr/ielts-kayit/";
   const FILLED_BG = "#d4edda";
   const UNMATCHED_BORDER = "2px solid #dc3545";
@@ -12,11 +13,67 @@
   const handledRadioGroups = new Set();
 
   let sniperTimerId = null;
+  let sniperWaitTimerId = null;
   let sniperStopped = false;
   let bilkentNavigated = false;
   let fillScheduled = false;
   let observerStarted = false;
   let currentSettings = null;
+
+  function getMsUntilSniperStart(scheduledStartTime) {
+    if (!scheduledStartTime) return 0;
+    const match = scheduledStartTime.trim().match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?$/);
+    if (!match) return 0;
+
+    const now = new Date();
+    const target = new Date(now);
+    target.setHours(Number(match[1]), Number(match[2]), Number(match[3] || 0), 0);
+
+    let diff = target.getTime() - SNIPER_PRE_START_MS - now.getTime();
+    if (diff < -12 * 60 * 60 * 1000) {
+      target.setDate(target.getDate() + 1);
+      diff = target.getTime() - SNIPER_PRE_START_MS - now.getTime();
+    }
+    return diff > 0 ? diff : 0;
+  }
+
+  function showSniperWaitBadge(scheduledStartTime) {
+    if (window !== window.top || !document.body) return;
+    let badge = document.getElementById("ielts-sniper-wait-badge");
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.id = "ielts-sniper-wait-badge";
+      badge.style.cssText =
+        "position:fixed;bottom:14px;right:14px;z-index:999999;background:#0f172a;color:#38bdf8;border:1px solid #38bdf8;border-radius:8px;padding:8px 12px;font:600 12px/1.4 -apple-system,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,0.25);";
+      document.body.appendChild(badge);
+    }
+    badge.textContent = `⏳ Sniper bekliyor (${scheduledStartTime} / 2 sn önce başlayacak)`;
+  }
+
+  function removeSniperWaitBadge() {
+    const badge = document.getElementById("ielts-sniper-wait-badge");
+    if (badge) badge.remove();
+  }
+
+  function waitForScheduledSniper(settings) {
+    const waitMs = getMsUntilSniperStart(settings.scheduledStartTime);
+    if (waitMs <= 0) {
+      removeSniperWaitBadge();
+      return false;
+    }
+
+    showSniperWaitBadge(settings.scheduledStartTime);
+    if (window === window.top && sniperWaitTimerId === null) {
+      sniperWaitTimerId = setTimeout(() => {
+        sniperWaitTimerId = null;
+        removeSniperWaitBadge();
+        if (currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
+          window.location.reload();
+        }
+      }, waitMs);
+    }
+    return true;
+  }
 
   function queryAllDeep(selector, root = document) {
     const results = [];
@@ -153,13 +210,16 @@
 
     const links = getBilkentSessionLinks(settings.preferredTime, settings.targetDate);
     if (links.length === 0) {
-      if (settings.sniperMode && !sniperStopped && sniperTimerId === null) {
-        sniperTimerId = setTimeout(() => {
-          sniperTimerId = null;
-          if (!sniperStopped && currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
-            window.location.reload();
-          }
-        }, SNIPER_RELOAD_MS);
+      if (settings.sniperMode && !sniperStopped) {
+        if (waitForScheduledSniper(settings)) return true;
+        if (sniperTimerId === null) {
+          sniperTimerId = setTimeout(() => {
+            sniperTimerId = null;
+            if (!sniperStopped && currentSettings && currentSettings.autoFillEnabled && currentSettings.sniperMode) {
+              window.location.reload();
+            }
+          }, SNIPER_RELOAD_MS);
+        }
       }
       return true;
     }
@@ -410,9 +470,14 @@
 
   function stopSniper() {
     sniperStopped = true;
+    removeSniperWaitBadge();
     if (sniperTimerId !== null) {
       clearTimeout(sniperTimerId);
       sniperTimerId = null;
+    }
+    if (sniperWaitTimerId !== null) {
+      clearTimeout(sniperWaitTimerId);
+      sniperWaitTimerId = null;
     }
     if (window !== window.top) {
       try {
@@ -433,6 +498,8 @@
       stopSniper();
       return;
     }
+
+    if (waitForScheduledSniper(settings)) return;
 
     if (window === window.top && sniperTimerId === null) {
       sniperTimerId = setTimeout(() => {
