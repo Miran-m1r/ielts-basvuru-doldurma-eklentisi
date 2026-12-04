@@ -1116,7 +1116,7 @@
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ["hidden", "disabled"]
+      attributeFilter: ["hidden", "disabled", "class", "style", "aria-hidden"]
     });
   }
 
