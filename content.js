@@ -257,7 +257,7 @@
     return s;
   }
 
-  function extractNormalizedTime24(text) {
+  function extractTimeCandidates24(text) {
     const t = normLower(text);
     const ampmMatch = t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/);
     if (ampmMatch) {
@@ -266,14 +266,22 @@
       const period = ampmMatch[3];
       if (period === "pm" && h < 12) h += 12;
       if (period === "am" && h === 12) h = 0;
-      return `${String(h).padStart(2, "0")}:${m}`;
+      return [`${String(h).padStart(2, "0")}:${m}`];
     }
 
-    const h24Match = t.match(/\b(\d{1,2})[:.](\d{2})\b/);
-    if (h24Match) {
-      return `${String(Number(h24Match[1])).padStart(2, "0")}:${h24Match[2]}`;
+    const hmMatch = t.match(/\b(\d{1,2})[:.](\d{2})\b/);
+    if (hmMatch) {
+      const h = Number(hmMatch[1]);
+      const m = hmMatch[2];
+      const padH = String(h).padStart(2, "0");
+      const candidates = [`${padH}:${m}`];
+      // For IELTS slots written without AM/PM (e.g. "1.00" or "5.00"), 1..6 also means 13..18
+      if (h >= 1 && h <= 6) {
+        candidates.push(`${String(h + 12).padStart(2, "0")}:${m}`);
+      }
+      return candidates;
     }
-    return "";
+    return [];
   }
 
   function getBilkentSessionLinks(preferredTime, targetDate) {
@@ -297,12 +305,14 @@
     for (const node of nodes) {
       if (node.tagName === "A") {
         if (!isVisible(node) || !node.href) continue;
+        if (node.closest("nav, aside, .sidebar, .breadcrumb, header, footer")) continue;
+
         const t = normLower(node.textContent);
-        const hasSessionTime = Boolean(extractNormalizedTime24(t));
+        const hasSessionTime = extractTimeCandidates24(t).length > 0;
         const isRegLink =
           t.includes("kayıt için") ||
           t.includes("kayit icin") ||
-          (hasSessionTime && /(register|registration|book|kayıt|kayit|session|slot)/.test(t));
+          hasSessionTime;
         if (!isRegLink) continue;
 
         if (dateFilters.length > 0) {
@@ -322,9 +332,9 @@
     }
 
     if (preferredTime && preferredTime !== "any") {
-      const targetTime24 = extractNormalizedTime24(preferredTime) || preferredTime;
-      const timeFiltered = matchedLinks.filter(
-        (a) => extractNormalizedTime24(a.textContent) === targetTime24
+      const targetTime24 = extractTimeCandidates24(preferredTime)[0] || preferredTime;
+      const timeFiltered = matchedLinks.filter((a) =>
+        extractTimeCandidates24(a.textContent).includes(targetTime24)
       );
       if (timeFiltered.length > 0) return timeFiltered;
     }
@@ -601,8 +611,14 @@
     const confirmPatterns = [
       "18 yaşından büyüğüm",
       "i am 18 or older",
+      "18 years or older",
+      "18 years of age or older",
+      "i am over 18",
       "over 18",
+      "at least 18",
+      "above 18",
       "i confirm",
+      "yes, i am",
       "onaylıyorum",
       "evet",
       "yes"
@@ -684,10 +700,10 @@
 
   function detectGenderValue(text) {
     const t = normLower(text).trim();
-    if (/\bfemale\b/.test(t) || t.includes("kadın") || t.includes("kadin") || t === "k") {
+    if (/\bfemale\b/.test(t) || t.includes("kadın") || t.includes("kadin") || t === "k" || t === "f") {
       return "female";
     }
-    if (/\bmale\b/.test(t) || t.includes("erkek") || t === "e") {
+    if (/\bmale\b/.test(t) || t.includes("erkek") || t === "e" || t === "m") {
       return "male";
     }
     return null;
@@ -701,21 +717,21 @@
     const t = normLower(optionText).trim();
     if (!t || Number.isNaN(yearsNum)) return false;
 
-    const rangeMatch = t.match(/(\d+)\s*[-–]\s*(\d+)/);
+    const rangeMatch = t.match(/(\d+)\s*(?:[-–]|to)\s*(\d+)/);
     if (rangeMatch) {
       const min = Number(rangeMatch[1]);
       const max = Number(rangeMatch[2]);
       return yearsNum >= min && yearsNum <= max;
     }
 
-    const plusMatch = t.match(/(\d+)\s*(\+|yıldan fazla|ve üzeri|or more|more|over)/);
+    const plusMatch = t.match(/(\d+)\s*(?:\+|years?\s+or\s+more|yıldan\s+fazla|ve\s+üzeri|or\s+more|more|over)|(?:more\s+than|over)\s*(\d+)/);
     if (plusMatch) {
-      return yearsNum >= Number(plusMatch[1]);
+      return yearsNum >= Number(plusMatch[1] || plusMatch[2]);
     }
 
-    const lessMatch = t.match(/(less than|<|az)\s*(\d+)|(\d+)\s*(yıldan az|dan az|den az)/);
+    const lessMatch = t.match(/(?:less\s+than|under|<|az)\s*(\d+)|(\d+)\s*(?:yıldan\s+az|dan\s+az|den\s+az)/);
     if (lessMatch) {
-      const limit = Number(lessMatch[2] || lessMatch[3]);
+      const limit = Number(lessMatch[1] || lessMatch[2]);
       return yearsNum < limit;
     }
 
@@ -741,7 +757,7 @@
   }
 
   function isCountryCodeSelect(el, ctx) {
-    if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code|alan\s*kodu|prefix)/.test(ctx)) {
+    if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|dialling\s*code|dialing\s*code|phone\s*code|calling\s*code|intl\s*code|international\s*code|isd|alan\s*kodu|prefix)/.test(ctx)) {
       return true;
     }
     const opts = Array.from(el.options || []);
@@ -772,9 +788,11 @@
     if (/\b(gün|gun|day)\b/.test(ctx) && settings.birthDay) {
       const dayNum = String(Number(settings.birthDay));
       const dayPad = settings.birthDay.padStart(2, "0");
-      const opt = options.find(
-        (o) => o.value === dayPad || o.value === dayNum || o.text.trim() === dayPad || o.text.trim() === dayNum
-      );
+      const opt = options.find((o) => {
+        const val = normLower(o.value).replace(/(st|nd|rd|th)\b/g, "").trim();
+        const txt = normLower(o.text).replace(/(st|nd|rd|th)\b/g, "").trim();
+        return val === dayPad || val === dayNum || txt === dayPad || txt === dayNum;
+      });
       if (opt) {
         setNativeValue(el, opt.value);
         return true;
@@ -842,14 +860,15 @@
     const t = normLower(optText).trim();
     if (!t) return false;
 
-    if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code|alan\s*kodu|prefix)/.test(ctx)) {
+    if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|dialling\s*code|dialing\s*code|phone\s*code|calling\s*code|intl\s*code|international\s*code|isd|alan\s*kodu|prefix)/.test(ctx)) {
       return matchCountryCodeText(t, settings.countryCode || "+90");
     }
     if (/\b(cinsiyet|gender|sex)\b/.test(ctx)) {
       return matchGenderOption(t, settings.gender);
     }
     if (/\b(gün|gun|day)\b/.test(ctx) && settings.birthDay) {
-      return t === settings.birthDay.padStart(2, "0") || t === String(Number(settings.birthDay));
+      const cleanT = t.replace(/(st|nd|rd|th)\b/g, "").trim();
+      return cleanT === settings.birthDay.padStart(2, "0") || cleanT === String(Number(settings.birthDay));
     }
     if (/\b(ay|month)\b/.test(ctx) && settings.birthMonth) {
       const monthPad = settings.birthMonth.padStart(2, "0");
@@ -882,7 +901,7 @@
   function fillCustomCombobox(el, ctx, settings) {
     const isKnownDropdown =
       /\b(cinsiyet|gender|sex|gün|gun|day|ay|month|yıl|yil|year)\b/.test(ctx) ||
-      /(ingilizce|english|süre|sure|duration|ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code)/.test(ctx);
+      /(ingilizce|english|süre|sure|duration|ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|dialling\s*code|dialing\s*code|phone\s*code|calling\s*code|intl\s*code|isd)/.test(ctx);
     if (!isKnownDropdown) return false;
 
     autoFilledElements.add(el);
@@ -1005,7 +1024,7 @@
     const hasCountryCodeField = Array.from(contexts.entries()).some(
       ([node, ctx]) =>
         (node.tagName === "SELECT" && isCountryCodeSelect(node, ctx)) ||
-        /(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code)/.test(ctx)
+        /(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|dialling\s*code|dialing\s*code|phone\s*code|calling\s*code|intl\s*code|isd)/.test(ctx)
     );
 
     for (const el of allElements) {
@@ -1068,7 +1087,7 @@
           phoneVal = `${settings.countryCode || "+90"}${stripped}`;
         }
         valueToSet = phoneVal;
-      } else if (type === "date" || /(doğum|dogum|birth|dob)/.test(ctx)) {
+      } else if (type === "date" || /(doğum|dogum|birth|d\.?o\.?b)/.test(ctx)) {
         if (settings.birthYear && settings.birthMonth && settings.birthDay) {
           const d = settings.birthDay.padStart(2, "0");
           const m = settings.birthMonth.padStart(2, "0");
@@ -1093,7 +1112,7 @@
       } else if (
         !/(bilkent|öğrenci|ogrenci|student|okul)/.test(ctx) &&
         (el.maxLength === 11 ||
-          /(t\.?c\.?|kimlik|identity|passport|pasaport|national\s*id|document\s*number|citizenship)/.test(ctx) ||
+          /(t\.?c\.?|kimlik|identity|passport|pasaport|national\s*id|national\s*identity|document\s*number|document\s*no|citizenship|id\s*card|id\s*no)/.test(ctx) ||
           /\bid\b/.test(ctx))
       ) {
         valueToSet = settings.idNumber;
@@ -1107,7 +1126,7 @@
         valueToSet = `${settings.firstName} ${settings.lastName}`.trim();
       } else if (
         /\b(ad|adınız|adiniz|isim|first\s*name|firstname|given\s*name|forename|name)\b/.test(ctx) &&
-        !/(company|business|school|university|institution|emergency|contact|parent|guardian|father|mother|card|holder|bank|user|file|center|centre|venue|şehir|sehir|il|ilçe|ilce|okul|kurum|şirket|sirket|kart|veli|anne|baba|acil)/.test(ctx)
+        !/(middle|other\s*names|company|business|school|university|institution|emergency|contact|parent|guardian|father|mother|card|holder|bank|user|file|center|centre|venue|şehir|sehir|il|ilçe|ilce|okul|kurum|şirket|sirket|kart|veli|anne|baba|acil)/.test(ctx)
       ) {
         valueToSet = hasSeparateLastName
           ? settings.firstName
@@ -1166,6 +1185,8 @@
       "next",
       "next step",
       "continue",
+      "save and continue",
+      "save & continue",
       "proceed",
       "ileri",
       "devam",
@@ -1179,7 +1200,14 @@
       "book",
       "book test",
       "book now",
+      "book this test",
+      "proceed to booking",
+      "continue booking",
+      "register now",
       "select",
+      "select test",
+      "choose session",
+      "get started",
       "start",
       "apply",
       "başla",
@@ -1191,7 +1219,7 @@
 
     const forbiddenPatterns = isPreFormPage
       ? /(pay|payment|checkout|login|log in|sign in|giriş|oturum|cancel|back|geri|iptal)/i
-      : /(submit|finish|complete|confirm|book|pay|payment|checkout|register|send|save|done|gönder|gonder|bitir|tamamla|onayla|kayıt ol|kayit ol|kaydet|öde|ödeme|rezerve|satın al)/i;
+      : /(submit|finish|complete|confirm|book|pay|payment|checkout|register|send|done|gönder|gonder|bitir|tamamla|onayla|kayıt ol|kayit ol|kaydet|öde|ödeme|rezerve|satın al)/i;
 
     for (const btn of buttons) {
       if (clickedNextButtons.has(btn) || btn.disabled) continue;
@@ -1202,7 +1230,8 @@
         .trim();
 
       if (!text || text.length > 35) continue;
-      if (forbiddenPatterns.test(text)) continue;
+      if (forbiddenPatterns.test(text) && !/^save\s*(and|&)\s*continue/.test(text)) continue;
+      if (text === "save") continue;
 
       const isMatch = activePatterns.some((p) => text === p || text.startsWith(`${p} `));
       if (!isMatch) continue;
