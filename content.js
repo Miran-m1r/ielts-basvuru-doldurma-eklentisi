@@ -173,8 +173,10 @@
   }
 
   function isIdpPage() {
+    const host = normLower(window.location.hostname);
     return (
-      window.location.hostname.includes("ielts.idp.com") ||
+      host.includes("idp.com") ||
+      host.includes("ielts") ||
       window.location.pathname.includes("test-idp-sim.html")
     );
   }
@@ -1003,9 +1005,43 @@
     }
   }
 
+  function fillIdpSessionRadio(settings) {
+    if (!isIdpPage()) return;
+    const radios = queryAllDeep('input[type="radio"], [role="radio"]').filter(isVisible);
+    const timeRadios = [];
+    for (const r of radios) {
+      if (autoFilledElements.has(r) || userEditedElements.has(r)) continue;
+      const groupKey = r.name || (r.closest('[role="radiogroup"]') ? "rg" : "");
+      if (groupKey && handledRadioGroups.has(groupKey)) continue;
+      const optText = r.tagName === "INPUT" ? getRadioOptionText(r) : normLower(r.getAttribute("aria-label") || r.textContent || "");
+      const times = extractTimeCandidates24(optText);
+      if (times.length > 0) {
+        timeRadios.push({ el: r, times, groupKey });
+      }
+    }
+    if (timeRadios.length === 0) return;
+
+    let chosen = timeRadios[0];
+    if (settings.preferredTime && settings.preferredTime !== "any") {
+      const targetTime24 = extractTimeCandidates24(settings.preferredTime)[0] || settings.preferredTime;
+      const exact = timeRadios.find((item) => item.times.includes(targetTime24));
+      if (exact) chosen = exact;
+    }
+
+    if (chosen.groupKey) handledRadioGroups.add(chosen.groupKey);
+    autoFilledElements.add(chosen.el);
+    if (chosen.el.tagName === "INPUT") {
+      if (!chosen.el.checked) setNativeChecked(chosen.el, true);
+    } else {
+      runInternal(() => chosen.el.click());
+    }
+    markFilled(chosen.el);
+  }
+
   function fillAllFields(settings) {
     fillAriaRadios(settings);
     fillButtonChoiceGroups(settings);
+    fillIdpSessionRadio(settings);
 
     const allElements = queryAllDeep(
       'input, select, textarea, [role="textbox"][contenteditable="true"], [role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], .select2-selection, .react-select__control, .ant-select-selector'
@@ -1201,50 +1237,76 @@
       "book test",
       "book now",
       "book this test",
+      "book session",
       "proceed to booking",
       "continue booking",
       "register now",
       "select",
       "select test",
+      "select session",
+      "select time",
+      "choose",
       "choose session",
       "get started",
       "start",
       "apply",
+      "seç",
+      "sec",
       "başla",
-      "başvur"
+      "basla",
+      "başvur",
+      "basvur"
     ];
 
     const isPreFormPage = allFields.length === 0 && isIdpPage() && !isIdpNoSessionPage();
     const activePatterns = isPreFormPage ? preFormPatterns : nextPatterns;
 
     const forbiddenPatterns = isPreFormPage
-      ? /(pay|payment|checkout|login|log in|sign in|giriş|oturum|cancel|back|geri|iptal)/i
+      ? /(pay|payment|checkout|login|log in|sign in|giriş|giris|oturum|cancel|back|geri|iptal|change|değiştir|degistir|clear|reset)/i
       : /(submit|finish|complete|confirm|book|pay|payment|checkout|register|send|done|gönder|gonder|bitir|tamamla|onayla|kayıt ol|kayit ol|kaydet|öde|ödeme|rezerve|satın al)/i;
 
+    const matchingButtons = [];
     for (const btn of buttons) {
       if (clickedNextButtons.has(btn) || btn.disabled) continue;
       if (btn.tagName === "A" && !btn.getAttribute("role") && !isPreFormPage) continue;
+      if (isPreFormPage && btn.closest("header, nav, footer")) continue;
 
       const text = normLower(btn.textContent || btn.value || btn.getAttribute("aria-label") || "")
         .replace(/\s+/g, " ")
         .trim();
 
-      if (!text || text.length > 35) continue;
+      if (!text || text.length > 40) continue;
       if (forbiddenPatterns.test(text) && !/^save\s*(and|&)\s*continue/.test(text)) continue;
       if (text === "save") continue;
 
       const isMatch = activePatterns.some((p) => text === p || text.startsWith(`${p} `));
       if (!isMatch) continue;
-
-      clickedNextButtons.add(btn);
-      setTimeout(() => {
-        if (isVisible(btn) && !btn.disabled) {
-          runInternal(() => btn.click());
-          setTimeout(scheduleCycle, 100);
-        }
-      }, 250);
-      break;
+      matchingButtons.push(btn);
     }
+
+    if (matchingButtons.length === 0) return;
+
+    let chosenBtn = matchingButtons[0];
+    if (isPreFormPage && matchingButtons.length > 1 && currentSettings && currentSettings.preferredTime && currentSettings.preferredTime !== "any") {
+      const targetTime24 = extractTimeCandidates24(currentSettings.preferredTime)[0] || currentSettings.preferredTime;
+      const timeMatchedBtn = matchingButtons.find((btn) => {
+        const card = btn.closest("tr, li, article, section, [class*='session'], [class*='slot'], [class*='card'], div");
+        if (!card || card.textContent.length > 500) return false;
+        return extractTimeCandidates24(card.textContent).includes(targetTime24);
+      });
+      if (timeMatchedBtn) {
+        chosenBtn = timeMatchedBtn;
+      }
+    }
+
+    const clickDelayMs = isPreFormPage ? 40 : 80;
+    clickedNextButtons.add(chosenBtn);
+    setTimeout(() => {
+      if (isVisible(chosenBtn) && !chosenBtn.disabled) {
+        runInternal(() => chosenBtn.click());
+        setTimeout(scheduleCycle, 60);
+      }
+    }, clickDelayMs);
   }
 
   function tryGuestSkipOnLogin() {
