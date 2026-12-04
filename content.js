@@ -184,6 +184,48 @@
     );
   }
 
+  function isBookingContextPage() {
+    if (isIdpPage()) return true;
+    if (isBilkentPage()) return false;
+    const urlAndTitle = normLower(`${window.location.href} ${document.title}`);
+    if (/(ielts|booking|registration|exam|speaking|candidate|başvuru|basvuru|sınav|sinav|kayıt|kayit)/.test(urlAndTitle)) {
+      return true;
+    }
+    const headingText = normLower(
+      Array.from(document.querySelectorAll("h1, h2, h3")).slice(0, 5).map((h) => h.textContent).join(" ")
+    );
+    return /(ielts|speaking|session|candidate|registration|exam|sınav|sinav|oturum|başvuru|basvuru)/.test(headingText);
+  }
+
+  function isVerificationOrPaymentScreen() {
+    const hasCaptchaFrame = queryAllDeep(
+      'iframe[src*="recaptcha"], iframe[src*="hcaptcha"], iframe[src*="turnstile"], iframe[src*="captcha"], .g-recaptcha, .h-captcha, .cf-turnstile'
+    ).some(isVisible);
+    if (hasCaptchaFrame) return true;
+
+    const text = normLower(document.body ? document.body.innerText : "");
+    const hasOtpOrCard =
+      /(one-time password|verification code|enter otp|doğrulama kodu|dogrulama kodu|sms kodu|card number|cvv|cvc|kart numarası|kart numarasi|son kullanma)/.test(
+        text
+      );
+    if (hasOtpOrCard) return true;
+
+    return false;
+  }
+
+  function showManualPauseBadge(message) {
+    if (window !== window.top || !document.body) return;
+    let badge = document.getElementById("ielts-login-warn-badge");
+    if (!badge) {
+      badge = document.createElement("div");
+      badge.id = "ielts-login-warn-badge";
+      badge.style.cssText =
+        "position:fixed;bottom:14px;right:14px;z-index:999999;background:#7f1d1d;color:#fef2f2;border:1px solid #f87171;border-radius:8px;padding:10px 14px;font:600 12.5px/1.4 -apple-system,sans-serif;box-shadow:0 4px 12px rgba(0,0,0,0.3);";
+      document.body.appendChild(badge);
+    }
+    badge.textContent = message;
+  }
+
   function isLoginScreen() {
     const hasPasswordInput = queryAllDeep('input[type="password"]').some(isVisible);
     if (hasPasswordInput) return true;
@@ -872,7 +914,7 @@
     }
 
     if (
-      isIdpPage() &&
+      isBookingContextPage() &&
       /(speaking|session|slot|time|saat|seans|oturum)/.test(ctx) &&
       !/(centre|center|merkez|city|şehir|sehir|country|ülke|ulke|nationality|uyruk|birth|doğum|dogum)/.test(ctx)
     ) {
@@ -1073,7 +1115,7 @@
   }
 
   function fillIdpSessionRadio(settings) {
-    if (!isIdpPage()) return;
+    if (!isBookingContextPage()) return;
     const radios = queryAllDeep('input[type="radio"], [role="radio"]').filter(isVisible);
     const groups = new Map();
 
@@ -1137,7 +1179,7 @@
   }
 
   function fillIdpTimeSlotButtons(settings) {
-    if (!isIdpPage()) return;
+    if (!isBookingContextPage()) return;
     const buttons = queryAllDeep('button, [role="button"], [role="option"]').filter(isVisible);
     const allTimeButtons = [];
 
@@ -1410,7 +1452,7 @@
       "basvur"
     ];
 
-    const isPreFormPage = allFields.length === 0 && isIdpPage() && !isIdpNoSessionPage();
+    const isPreFormPage = allFields.length === 0 && isBookingContextPage() && !isIdpNoSessionPage();
     const activePatterns = isPreFormPage ? preFormPatterns : nextPatterns;
 
     const forbiddenPatterns = isPreFormPage
@@ -1523,28 +1565,66 @@
     return false;
   }
 
+  let cookieRestoreAttempted = false;
+
+  function tryCookieLoginRestore() {
+    if (cookieRestoreAttempted) return false;
+    cookieRestoreAttempted = true;
+
+    let alreadyRetriedUrl = false;
+    try {
+      alreadyRetriedUrl = sessionStorage.getItem("ielts_cookie_retried") === window.location.href;
+    } catch (_) {}
+    if (alreadyRetriedUrl) return false;
+
+    if (!chrome.runtime || typeof chrome.runtime.sendMessage !== "function") return false;
+    chrome.runtime.sendMessage({ type: "RESTORE_IDP_COOKIES" }, (resp) => {
+      if (chrome.runtime.lastError || !resp || !resp.restored) {
+        showManualPauseBadge("⚠️ Oturum çerezi bulunamadı — lütfen giriş yapın, form açılınca devam edecektir.");
+        return;
+      }
+      try {
+        sessionStorage.setItem("ielts_cookie_retried", window.location.href);
+      } catch (_) {}
+      window.location.reload();
+    });
+    return true;
+  }
+
   function runCycle() {
     if (!currentSettings || !currentSettings.autoFillEnabled) return;
-    if (isLoginScreen()) {
-      if ((currentSettings.authMode || "guest") === "guest") {
-        if (tryGuestSkipOnLogin()) {
+    try {
+      if (isLoginScreen()) {
+        if ((currentSettings.authMode || "guest") === "guest") {
+          if (tryGuestSkipOnLogin()) return;
+          if (Date.now() < guestSkipPendingUntil) return;
+        } else if (tryCookieLoginRestore()) {
+          stopSniper();
+          showManualPauseBadge("🔄 Kayıtlı IDP çerezleri yükleniyor...");
           return;
         }
-        if (Date.now() < guestSkipPendingUntil) {
-          return;
-        }
+        stopSniper();
+        showLoginWarningBadge();
+        return;
       }
-      stopSniper();
-      showLoginWarningBadge();
-      return;
+
+      if (isVerificationOrPaymentScreen()) {
+        stopSniper();
+        fillAllFields(currentSettings);
+        showManualPauseBadge("⏸ Doğrulama / ödeme ekranı — sizin tamamlamanız bekleniyor.");
+        return;
+      }
+
+      removeLoginWarningBadge();
+      if (handleIdpNoSession(currentSettings)) return;
+      if (handleBilkentPage(currentSettings)) return;
+      tryPassAgeGate();
+      handleSniper(currentSettings);
+      fillAllFields(currentSettings);
+      tryClickNextButton();
+    } catch (err) {
+      console.warn("[IELTS Auto-Filler]", err);
     }
-    removeLoginWarningBadge();
-    if (handleIdpNoSession(currentSettings)) return;
-    if (handleBilkentPage(currentSettings)) return;
-    tryPassAgeGate();
-    handleSniper(currentSettings);
-    fillAllFields(currentSettings);
-    tryClickNextButton();
   }
 
   function scheduleCycle() {
