@@ -855,7 +855,58 @@
       }
     }
 
+    if (
+      isIdpPage() &&
+      /(speaking|session|slot|time|saat|seans|oturum)/.test(ctx) &&
+      !/(centre|center|merkez|city|şehir|sehir|country|ülke|ulke|nationality|uyruk|birth|doğum|dogum)/.test(ctx)
+    ) {
+      const validOpts = options.filter((o) => {
+        if (o.disabled || !o.value) return false;
+        const t = normLower(o.text).trim();
+        return t && !/^(select|choose|seç|sec|seçiniz|seciniz|please|--)/.test(t) && !/(full|sold\s*out|unavailable|dolu)/.test(t);
+      });
+      if (validOpts.length > 0) {
+        const chosen = pickBestTimeOption(validOpts, (o) => o.text, settings.preferredTime);
+        setNativeValue(el, chosen.value);
+        return true;
+      }
+    }
+
     return false;
+  }
+
+  function timeToMinutes(hhmm) {
+    const m = String(hhmm || "").match(/^(\d{1,2}):(\d{2})$/);
+    if (!m) return null;
+    return Number(m[1]) * 60 + Number(m[2]);
+  }
+
+  function pickBestTimeOption(items, getText, preferredTime) {
+    if (!items || items.length === 0) return null;
+    if (!preferredTime || preferredTime === "any") return items[0];
+
+    const target24 = extractTimeCandidates24(preferredTime)[0] || preferredTime;
+    const exact = items.find((item) => extractTimeCandidates24(getText(item)).includes(target24));
+    if (exact) return exact;
+
+    const targetMins = timeToMinutes(target24);
+    if (targetMins === null) return items[0];
+
+    let bestItem = items[0];
+    let bestDiff = Infinity;
+    for (const item of items) {
+      const candidates = extractTimeCandidates24(getText(item));
+      for (const c of candidates) {
+        const mins = timeToMinutes(c);
+        if (mins === null) continue;
+        const diff = Math.abs(mins - targetMins);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          bestItem = item;
+        }
+      }
+    }
+    return bestItem;
   }
 
   function matchCustomDropdownOption(optText, ctx, settings) {
@@ -1008,40 +1059,125 @@
   function fillIdpSessionRadio(settings) {
     if (!isIdpPage()) return;
     const radios = queryAllDeep('input[type="radio"], [role="radio"]').filter(isVisible);
-    const timeRadios = [];
+    const groups = new Map();
+
     for (const r of radios) {
       if (autoFilledElements.has(r) || userEditedElements.has(r)) continue;
-      const groupKey = r.name || (r.closest('[role="radiogroup"]') ? "rg" : "");
-      if (groupKey && handledRadioGroups.has(groupKey)) continue;
-      const optText = r.tagName === "INPUT" ? getRadioOptionText(r) : normLower(r.getAttribute("aria-label") || r.textContent || "");
-      const times = extractTimeCandidates24(optText);
-      if (times.length > 0) {
-        timeRadios.push({ el: r, times, groupKey });
+      const ctx = getElementContext(r);
+      if (/(cinsiyet|gender|sex|ingilizce|english|süre|sure|duration|18|yaş|age|reşit|older)/.test(ctx)) {
+        continue;
       }
-    }
-    if (timeRadios.length === 0) return;
 
-    let chosen = timeRadios[0];
-    if (settings.preferredTime && settings.preferredTime !== "any") {
-      const targetTime24 = extractTimeCandidates24(settings.preferredTime)[0] || settings.preferredTime;
-      const exact = timeRadios.find((item) => item.times.includes(targetTime24));
-      if (exact) chosen = exact;
+      const groupNode = r.closest('[role="radiogroup"], fieldset, [class*="session"], [class*="slot"], [class*="speaking"]');
+      const groupKey = r.name || groupNode || "idp-default-radio";
+      if (handledRadioGroups.has(groupKey)) continue;
+
+      const optText = r.tagName === "INPUT" ? getRadioOptionText(r) : normLower(r.getAttribute("aria-label") || r.textContent || "");
+      if (/(unavailable|sold\s*out|full|dolu)/.test(optText)) continue;
+
+      const times = extractTimeCandidates24(optText);
+      const isSessionGroup = times.length > 0 || /(speaking|session|slot|time|saat|seans|oturum|listening|reading|writing|module)/.test(ctx);
+      if (!isSessionGroup) continue;
+
+      if (!groups.has(groupKey)) groups.set(groupKey, []);
+      groups.get(groupKey).push({ el: r, text: optText });
     }
 
-    if (chosen.groupKey) handledRadioGroups.add(chosen.groupKey);
-    autoFilledElements.add(chosen.el);
-    if (chosen.el.tagName === "INPUT") {
-      if (!chosen.el.checked) setNativeChecked(chosen.el, true);
-    } else {
+    for (const [groupKey, items] of groups.entries()) {
+      if (items.length === 0) continue;
+      if (items.some((i) => (i.el.tagName === "INPUT" ? i.el.checked : i.el.getAttribute("aria-checked") === "true"))) {
+        handledRadioGroups.add(groupKey);
+        continue;
+      }
+
+      const chosen = pickBestTimeOption(items, (i) => i.text, settings.preferredTime);
+      if (!chosen) continue;
+
+      handledRadioGroups.add(groupKey);
+      autoFilledElements.add(chosen.el);
+      if (chosen.el.tagName === "INPUT") {
+        setNativeChecked(chosen.el, true);
+      } else {
+        runInternal(() => chosen.el.click());
+      }
+      markFilled(chosen.el);
+    }
+  }
+
+  function findTimeSlotGroupContainer(btn, allTimeButtonsSet) {
+    const explicit = btn.closest('fieldset, [role="group"], [role="radiogroup"], [role="listbox"]');
+    if (explicit) return explicit;
+
+    let cur = btn.parentElement;
+    while (cur && cur !== document.body) {
+      let count = 0;
+      for (const other of allTimeButtonsSet) {
+        if (cur.contains(other)) count++;
+        if (count >= 2) return cur;
+      }
+      cur = cur.parentElement;
+    }
+    return btn.parentElement || document.body;
+  }
+
+  function fillIdpTimeSlotButtons(settings) {
+    if (!isIdpPage()) return;
+    const buttons = queryAllDeep('button, [role="button"], [role="option"]').filter(isVisible);
+    const allTimeButtons = [];
+
+    for (const btn of buttons) {
+      if (btn.closest("header, nav, footer")) continue;
+      const text = normLower(btn.textContent || btn.getAttribute("aria-label") || "").replace(/\s+/g, " ").trim();
+      if (!text || text.length > 45) continue;
+      if (/(unavailable|sold\s*out|full|dolu|cancel|back|geri|pay|öde)/.test(text)) continue;
+
+      const times = extractTimeCandidates24(text);
+      if (times.length === 0) continue;
+      allTimeButtons.push({ el: btn, text });
+    }
+
+    if (allTimeButtons.length === 0) return;
+    const allTimeSet = new Set(allTimeButtons.map((c) => c.el));
+    const slotGroups = new Map();
+
+    for (const item of allTimeButtons) {
+      const groupEl = findTimeSlotGroupContainer(item.el, allTimeSet);
+      if (handledRadioGroups.has(groupEl)) continue;
+      if (!slotGroups.has(groupEl)) slotGroups.set(groupEl, []);
+      slotGroups.get(groupEl).push(item);
+    }
+
+    for (const [groupEl, items] of slotGroups.entries()) {
+      if (items.length === 0) continue;
+      const alreadyActive = items.some(
+        (i) =>
+          autoFilledElements.has(i.el) ||
+          userEditedElements.has(i.el) ||
+          i.el.getAttribute("aria-pressed") === "true" ||
+          i.el.getAttribute("aria-selected") === "true" ||
+          i.el.classList.contains("selected") ||
+          i.el.classList.contains("active")
+      );
+      if (alreadyActive) {
+        handledRadioGroups.add(groupEl);
+        continue;
+      }
+
+      const chosen = pickBestTimeOption(items, (i) => i.text, settings.preferredTime);
+      if (!chosen) continue;
+
+      handledRadioGroups.add(groupEl);
+      for (const item of items) autoFilledElements.add(item.el);
       runInternal(() => chosen.el.click());
+      markFilled(chosen.el);
     }
-    markFilled(chosen.el);
   }
 
   function fillAllFields(settings) {
     fillAriaRadios(settings);
     fillButtonChoiceGroups(settings);
     fillIdpSessionRadio(settings);
+    fillIdpTimeSlotButtons(settings);
 
     const allElements = queryAllDeep(
       'input, select, textarea, [role="textbox"][contenteditable="true"], [role="combobox"], [aria-haspopup="listbox"], [aria-haspopup="true"], .select2-selection, .react-select__control, .ant-select-selector'
@@ -1287,15 +1423,24 @@
     if (matchingButtons.length === 0) return;
 
     let chosenBtn = matchingButtons[0];
-    if (isPreFormPage && matchingButtons.length > 1 && currentSettings && currentSettings.preferredTime && currentSettings.preferredTime !== "any") {
-      const targetTime24 = extractTimeCandidates24(currentSettings.preferredTime)[0] || currentSettings.preferredTime;
-      const timeMatchedBtn = matchingButtons.find((btn) => {
-        const card = btn.closest("tr, li, article, section, [class*='session'], [class*='slot'], [class*='card'], div");
-        if (!card || card.textContent.length > 500) return false;
-        return extractTimeCandidates24(card.textContent).includes(targetTime24);
+    if (isPreFormPage && matchingButtons.length > 1) {
+      const slotSelectBtns = matchingButtons.filter((b) => {
+        const t = normLower(b.textContent || b.value || "").trim();
+        return /^(select|choose|book|seç|sec)/.test(t);
       });
-      if (timeMatchedBtn) {
-        chosenBtn = timeMatchedBtn;
+      const pool = slotSelectBtns.length > 0 ? slotSelectBtns : matchingButtons;
+      chosenBtn = pool[0];
+
+      if (currentSettings && currentSettings.preferredTime && currentSettings.preferredTime !== "any") {
+        const targetTime24 = extractTimeCandidates24(currentSettings.preferredTime)[0] || currentSettings.preferredTime;
+        const timeMatchedBtn = pool.find((btn) => {
+          const card = btn.closest("tr, li, article, section, [class*='session'], [class*='slot'], [class*='card'], div");
+          if (!card || card.textContent.length > 500) return false;
+          return extractTimeCandidates24(card.textContent).includes(targetTime24);
+        });
+        if (timeMatchedBtn) {
+          chosenBtn = timeMatchedBtn;
+        }
       }
     }
 
