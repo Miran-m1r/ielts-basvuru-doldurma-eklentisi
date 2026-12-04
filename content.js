@@ -331,6 +331,25 @@
     return [];
   }
 
+  function matchesTimeBucket(text, preferredTime) {
+    if (!preferredTime || preferredTime === "any") return true;
+    const candidates = extractTimeCandidates24(text);
+    if (candidates.length === 0) return false;
+
+    if (preferredTime === "morning" || preferredTime === "afternoon" || preferredTime === "evening") {
+      return candidates.some((c) => {
+        const mins = timeToMinutes(c);
+        if (mins === null) return false;
+        if (preferredTime === "morning") return mins < 12 * 60;
+        if (preferredTime === "afternoon") return mins >= 12 * 60 && mins < 16 * 60;
+        return mins >= 16 * 60;
+      });
+    }
+
+    const target24 = extractTimeCandidates24(preferredTime)[0] || preferredTime;
+    return candidates.includes(target24);
+  }
+
   function getBilkentSessionLinks(preferredTime, targetDate) {
     const contentRoot =
       document.querySelector(".entry-content, main, article") || document.body;
@@ -379,9 +398,8 @@
     }
 
     if (preferredTime && preferredTime !== "any") {
-      const targetTime24 = extractTimeCandidates24(preferredTime)[0] || preferredTime;
       const timeFiltered = matchedLinks.filter((a) =>
-        extractTimeCandidates24(a.textContent).includes(targetTime24)
+        matchesTimeBucket(a.textContent, preferredTime)
       );
       if (timeFiltered.length > 0) return timeFiltered;
     }
@@ -1055,33 +1073,48 @@
     return Number(m[1]) * 60 + Number(m[2]);
   }
 
+  function pickByStrategy(pool, sessionStrategy = "near_end") {
+    if (!pool || pool.length === 0) return null;
+    if (sessionStrategy === "near_end") {
+      return pool[Math.min(pool.length - 1, Math.ceil((pool.length - 1) * 0.8))];
+    }
+    if (sessionStrategy === "last") return pool[pool.length - 1];
+    if (sessionStrategy === "skip_first" && pool.length >= 2) return pool[1];
+    return pool[0];
+  }
+
   function pickBestTimeOption(items, getText, preferredTime, sessionStrategy = "near_end") {
     if (!items || items.length === 0) return null;
+
+    const available = items.filter(
+      (item) => !/(unavailable|sold\s*out|full|dolu|no\s*seats|0\s*seats|closed|kapalı|kapali)/.test(normLower(getText(item)))
+    );
+    const basePool = available.length > 0 ? available : items;
+
     if (!preferredTime || preferredTime === "any") {
-      if (sessionStrategy === "near_end") {
-        const idx = Math.min(items.length - 1, Math.ceil((items.length - 1) * 0.8));
-        return items[idx];
+      return pickByStrategy(basePool, sessionStrategy);
+    }
+
+    if (preferredTime === "morning" || preferredTime === "afternoon" || preferredTime === "evening") {
+      const bucketed = basePool.filter((item) => matchesTimeBucket(getText(item), preferredTime));
+      if (bucketed.length > 0) {
+        return pickByStrategy(bucketed, sessionStrategy);
       }
-      if (sessionStrategy === "last") return items[items.length - 1];
-      if (sessionStrategy === "skip_first" && items.length >= 2) return items[1];
-      return items[0];
+      return pickByStrategy(basePool, sessionStrategy);
     }
 
     const target24 = extractTimeCandidates24(preferredTime)[0] || preferredTime;
-    const exact = items.find((item) => extractTimeCandidates24(getText(item)).includes(target24));
+    const exact = basePool.find((item) => extractTimeCandidates24(getText(item)).includes(target24));
     if (exact) return exact;
 
     const pool =
-      (sessionStrategy === "skip_first" || sessionStrategy === "near_end") && items.length >= 2
-        ? items.slice(1)
-        : items;
+      (sessionStrategy === "skip_first" || sessionStrategy === "near_end") && basePool.length >= 2
+        ? basePool.slice(1)
+        : basePool;
 
     const targetMins = timeToMinutes(target24);
     if (targetMins === null) {
-      if (sessionStrategy === "near_end") {
-        return pool[Math.min(pool.length - 1, Math.ceil((pool.length - 1) * 0.8))];
-      }
-      return sessionStrategy === "last" ? pool[pool.length - 1] : pool[0];
+      return pickByStrategy(pool, sessionStrategy);
     }
 
     let bestItem = pool[0];
