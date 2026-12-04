@@ -217,6 +217,65 @@
     );
   }
 
+  const MONTH_TOKEN_MAP = [
+    [/\b(ocak|january|jan)\b/g, "m01"],
+    [/\b(şubat|subat|february|feb)\b/g, "m02"],
+    [/\b(mart|march|mar)\b/g, "m03"],
+    [/\b(nisan|april|apr)\b/g, "m04"],
+    [/\b(mayıs|mayis|may)\b/g, "m05"],
+    [/\b(haziran|june|jun)\b/g, "m06"],
+    [/\b(temmuz|july|jul)\b/g, "m07"],
+    [/\b(ağustos|agustos|august|aug)\b/g, "m08"],
+    [/\b(eylül|eylul|september|sep|sept)\b/g, "m09"],
+    [/\b(ekim|october|oct)\b/g, "m10"],
+    [/\b(kasım|kasim|november|nov)\b/g, "m11"],
+    [/\b(aralık|aralik|december|dec)\b/g, "m12"]
+  ];
+
+  function canonicalizeDateText(str) {
+    let s = normLower(str)
+      .replace(/(^|\s)(\d{1,2})(st|nd|rd|th)\b/g, "$1$2")
+      .replace(/[^\p{L}\p{N}\s]/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+
+    for (const [re, token] of MONTH_TOKEN_MAP) {
+      s = s.replace(re, token);
+    }
+
+    // Also handle Turkish non-ASCII initials where \b didn't split before ş/a/e/k
+    s = s
+      .replace(/(?:^|\s)şubat(?=\s|$)/g, " m02")
+      .replace(/(?:^|\s)ağustos(?=\s|$)/g, " m08")
+      .replace(/(?:^|\s)eylül(?=\s|$)/g, " m09")
+      .replace(/(?:^|\s)kasım(?=\s|$)/g, " m11")
+      .replace(/(?:^|\s)aralık(?=\s|$)/g, " m12")
+      .trim();
+
+    // Normalize "m01 2" (January 2) -> "2 m01" so word order doesn't matter
+    s = s.replace(/\b(m\d{2})\s+(\d{1,2})\b/g, "$2 $1");
+    return s;
+  }
+
+  function extractNormalizedTime24(text) {
+    const t = normLower(text);
+    const ampmMatch = t.match(/\b(\d{1,2})(?:[:.](\d{2}))?\s*(am|pm)\b/);
+    if (ampmMatch) {
+      let h = Number(ampmMatch[1]);
+      const m = ampmMatch[2] || "00";
+      const period = ampmMatch[3];
+      if (period === "pm" && h < 12) h += 12;
+      if (period === "am" && h === 12) h = 0;
+      return `${String(h).padStart(2, "0")}:${m}`;
+    }
+
+    const h24Match = t.match(/\b(\d{1,2})[:.](\d{2})\b/);
+    if (h24Match) {
+      return `${String(Number(h24Match[1])).padStart(2, "0")}:${h24Match[2]}`;
+    }
+    return "";
+  }
+
   function getBilkentSessionLinks(preferredTime, targetDate) {
     const contentRoot =
       document.querySelector(".entry-content, main, article") || document.body;
@@ -224,13 +283,14 @@
 
     const dateFilters = (targetDate || "")
       .split(",")
-      .map((s) => normLower(s).trim())
+      .map((s) => canonicalizeDateText(s))
       .filter(Boolean);
 
     const monthPattern =
-      /(?:^|\s)(ocak|şubat|subat|mart|nisan|mayıs|mayis|haziran|temmuz|ağustos|agustos|eylül|eylul|ekim|kasım|kasim|aralık|aralik|january|february|march|april|may|june|july|august|september|october|november|december)(?:\s|$)/i;
+      /(?:^|\s)(ocak|şubat|subat|mart|nisan|mayıs|mayis|haziran|temmuz|ağustos|agustos|eylül|eylul|ekim|kasım|kasim|aralık|aralik|january|jan|february|feb|march|mar|april|apr|may|june|jun|july|jul|august|aug|september|sep|sept|october|oct|november|nov|december|dec)(?:\s|$)/i;
 
     let currentHeading = "";
+    let currentHeadingCanon = "";
     const matchedLinks = [];
 
     const nodes = contentRoot.querySelectorAll("h1, h2, h3, h4, h5, p, div, li, strong, a");
@@ -238,24 +298,33 @@
       if (node.tagName === "A") {
         if (!isVisible(node) || !node.href) continue;
         const t = normLower(node.textContent);
-        if (!t.includes("kayıt için") && !t.includes("kayit icin")) continue;
+        const hasSessionTime = Boolean(extractNormalizedTime24(t));
+        const isRegLink =
+          t.includes("kayıt için") ||
+          t.includes("kayit icin") ||
+          (hasSessionTime && /(register|registration|book|kayıt|kayit|session|slot)/.test(t));
+        if (!isRegLink) continue;
 
         if (dateFilters.length > 0) {
-          const dateOk = dateFilters.some((f) => currentHeading.includes(f));
+          const dateOk = dateFilters.some(
+            (f) => currentHeadingCanon.includes(f) || currentHeading.includes(f)
+          );
           if (!dateOk) continue;
         }
         matchedLinks.push(node);
       } else if (!node.querySelector("a")) {
         const txt = normLower(node.textContent).replace(/\s+/g, " ").trim();
-        if (txt.length > 0 && txt.length < 40 && monthPattern.test(txt)) {
+        if (txt.length > 0 && txt.length < 50 && monthPattern.test(txt)) {
           currentHeading = txt;
+          currentHeadingCanon = canonicalizeDateText(txt);
         }
       }
     }
 
     if (preferredTime && preferredTime !== "any") {
-      const timeFiltered = matchedLinks.filter((a) =>
-        (a.textContent || "").includes(preferredTime)
+      const targetTime24 = extractNormalizedTime24(preferredTime) || preferredTime;
+      const timeFiltered = matchedLinks.filter(
+        (a) => extractNormalizedTime24(a.textContent) === targetTime24
       );
       if (timeFiltered.length > 0) return timeFiltered;
     }
@@ -1006,6 +1075,10 @@
           const ph = normLower(el.placeholder || "");
           if (type === "date" || ph.includes("yyyy-mm") || ph.includes("yyyy-aa")) {
             valueToSet = `${settings.birthYear}-${m}-${d}`;
+          } else if (ph.includes("yyyy/mm") || ph.includes("yyyy/aa")) {
+            valueToSet = `${settings.birthYear}/${m}/${d}`;
+          } else if (ph.includes("mm/dd")) {
+            valueToSet = `${m}/${d}/${settings.birthYear}`;
           } else if (ph.includes("/")) {
             valueToSet = `${d}/${m}/${settings.birthYear}`;
           } else {
