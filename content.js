@@ -28,6 +28,19 @@
   let bilkentNavigated = false;
   let fillScheduled = false;
   let observerStarted = false;
+  let lastUserInputAt = 0;
+  let internalActionDepth = 0;
+  let guestSkipPendingUntil = 0;
+
+  function runInternal(fn) {
+    internalActionDepth++;
+    try {
+      return fn();
+    } finally {
+      internalActionDepth--;
+    }
+  }
+  let comboboxQueue = Promise.resolve();
   let currentSettings = null;
 
   function getMsUntilSniperStart(scheduledStartTime) {
@@ -174,8 +187,8 @@
     const isAuthUrl = /(\/login|\/signin|\/sign-in|\/auth|oturum|giris)/.test(url);
     if (!isAuthUrl) return false;
 
-    const text = (document.body ? document.body.innerText : "").toLowerCase();
-    return /(sign in|log in|oturum aç|giriş yap|password|şifre)/.test(text);
+    const text = normLower(document.body ? document.body.innerText : "");
+    return /(sign in|log in|oturum aç|oturum ac|giriş yap|giris yap|password|şifre|sifre)/.test(text);
   }
 
   function showLoginWarningBadge() {
@@ -190,8 +203,13 @@
     document.body.appendChild(badge);
   }
 
+  function removeLoginWarningBadge() {
+    const badge = document.getElementById("ielts-login-warn-badge");
+    if (badge) badge.remove();
+  }
+
   function isIdpNoSessionPage() {
-    const text = (document.body ? document.body.innerText : "").toLowerCase();
+    const text = normLower(document.body ? document.body.innerText : "");
     return (
       text.includes("couldn't find any matching test sessions") ||
       text.includes("couldn’t find any matching test sessions") ||
@@ -298,36 +316,47 @@
   }
 
   function setNativeValue(el, value) {
-    const proto =
-      el.tagName === "SELECT"
-        ? window.HTMLSelectElement.prototype
-        : el.tagName === "TEXTAREA"
-        ? window.HTMLTextAreaElement.prototype
-        : window.HTMLInputElement.prototype;
+    runInternal(() => {
+      const proto =
+        el.tagName === "SELECT"
+          ? window.HTMLSelectElement.prototype
+          : el.tagName === "TEXTAREA"
+          ? window.HTMLTextAreaElement.prototype
+          : window.HTMLInputElement.prototype;
 
-    const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
-    if (descriptor && typeof descriptor.set === "function") {
-      descriptor.set.call(el, value);
-    } else {
-      el.value = value;
-    }
+      const descriptor = Object.getOwnPropertyDescriptor(proto, "value");
+      if (descriptor && typeof descriptor.set === "function") {
+        descriptor.set.call(el, value);
+      } else {
+        el.value = value;
+      }
 
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
-    el.dispatchEvent(new Event("blur", { bubbles: true }));
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.dispatchEvent(new Event("blur", { bubbles: true }));
+    });
   }
 
   function setNativeChecked(el, checked = true) {
-    const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "checked");
-    if (descriptor && typeof descriptor.set === "function") {
-      descriptor.set.call(el, checked);
-    } else {
-      el.checked = checked;
-    }
+    runInternal(() => {
+      const descriptor = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "checked");
+      if (descriptor && typeof descriptor.set === "function") {
+        descriptor.set.call(el, checked);
+      } else {
+        el.checked = checked;
+      }
 
-    el.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
-    el.dispatchEvent(new Event("input", { bubbles: true }));
-    el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      if (el.checked !== checked) {
+        if (descriptor && typeof descriptor.set === "function") {
+          descriptor.set.call(el, checked);
+        } else {
+          el.checked = checked;
+        }
+        el.dispatchEvent(new Event("change", { bubbles: true }));
+      }
+    });
   }
 
   function markFilled(el) {
@@ -345,14 +374,38 @@
 
   function getElementContext(el) {
     const parts = [];
-    const attrs = ["name", "id", "placeholder", "aria-label", "title", "autocomplete"];
+    const attrs = [
+      "name",
+      "id",
+      "placeholder",
+      "aria-label",
+      "title",
+      "autocomplete",
+      "data-label",
+      "data-name",
+      "data-placeholder"
+    ];
     for (const attr of attrs) {
       const val = el.getAttribute(attr);
       if (val) parts.push(val);
     }
 
+    const root = typeof el.getRootNode === "function" ? el.getRootNode() : document;
+    const labelledBy = el.getAttribute("aria-labelledby");
+    if (labelledBy) {
+      for (const refId of labelledBy.split(/\s+/)) {
+        if (!refId) continue;
+        const refEl =
+          (root && typeof root.getElementById === "function" && root.getElementById(refId)) ||
+          document.getElementById(refId);
+        if (refEl) parts.push(refEl.textContent);
+      }
+    }
+
     if (el.id) {
-      const explicitLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const explicitLabel =
+        (root && typeof root.querySelector === "function" && root.querySelector(`label[for="${CSS.escape(el.id)}"]`)) ||
+        document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (explicitLabel) parts.push(explicitLabel.textContent);
     }
 
@@ -376,8 +429,11 @@
   function getRadioOptionText(el) {
     const parts = [];
     if (el.value) parts.push(el.value);
+    const root = typeof el.getRootNode === "function" ? el.getRootNode() : document;
     if (el.id) {
-      const explicitLabel = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      const explicitLabel =
+        (root && typeof root.querySelector === "function" && root.querySelector(`label[for="${CSS.escape(el.id)}"]`)) ||
+        document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
       if (explicitLabel) parts.push(explicitLabel.textContent);
     }
     const parentLabel = el.closest("label");
@@ -388,7 +444,7 @@
   }
 
   function hasAgeGateText() {
-    const bodyText = (document.body ? document.body.innerText : "").toLowerCase();
+    const bodyText = normLower(document.body ? document.body.innerText : "");
     return /\b(18|yaş|age|reşit|older)\b/.test(bodyText) ||
       bodyText.includes("yaş") ||
       bodyText.includes("reşit");
@@ -429,13 +485,11 @@
       const isAgeQuestion = /\b(18|yaş|age|reşit|older)\b/.test(ctx) || ctx.includes("yaş") || ctx.includes("reşit");
       if (!isAgeQuestion) continue;
 
-      const optText = (
+      const optText = normLower(
         r.tagName === "INPUT"
           ? getRadioOptionText(r)
           : r.getAttribute("aria-label") || r.textContent || ""
-      )
-        .toLowerCase()
-        .trim();
+      ).trim();
 
       if (/^(evet|yes|onaylıyorum|i am 18|i confirm|over 18|18\+|18 yaşından büyüğüm)/.test(optText) || optText.includes("18 yaşından büyüğüm") || optText.includes("18 or older") || optText.includes("over 18")) {
         clickedAgeElements.add(r);
@@ -459,7 +513,7 @@
       if (!isAgeSelect) continue;
 
       const opt = Array.from(sel.options).find((o) => {
-        const t = `${o.text} ${o.value}`.toLowerCase().trim();
+        const t = normLower(`${o.text} ${o.value}`).trim();
         return t === "evet" || t === "yes" || t.includes("18 yaşından büyüğüm") || t.includes("18 or older") || t.includes("onaylıyorum");
       });
       if (opt) {
@@ -487,9 +541,9 @@
 
     for (const el of candidates) {
       if (!isVisible(el) || clickedAgeElements.has(el)) continue;
+      if (el.tagName === "LABEL" && (el.control || el.querySelector("input"))) continue;
 
-      const text = (el.textContent || el.value || el.getAttribute("aria-label") || "")
-        .toLowerCase()
+      const text = normLower(el.textContent || el.value || el.getAttribute("aria-label") || "")
         .replace(/\s+/g, " ")
         .trim();
 
@@ -501,7 +555,7 @@
       if (/gönder|submit|kayıt ol|register/.test(text)) continue;
 
       clickedAgeElements.add(el);
-      el.click();
+      runInternal(() => el.click());
       acted = true;
     }
 
@@ -540,9 +594,7 @@
     if (!isSniperAllowedHost()) return;
     if (isBilkentPage() || isIdpNoSessionPage()) return;
 
-    const formElements = Array.from(document.querySelectorAll("input, select, textarea")).filter(
-      isFillableElement
-    );
+    const formElements = queryAllDeep("input, select, textarea").filter(isFillableElement);
 
     if (formElements.length > 0 || tryPassAgeGate()) {
       stopSniper();
@@ -562,7 +614,7 @@
   }
 
   function detectGenderValue(text) {
-    const t = text.toLowerCase().trim();
+    const t = normLower(text).trim();
     if (/\bfemale\b/.test(t) || t.includes("kadın") || t.includes("kadin") || t === "k") {
       return "female";
     }
@@ -577,7 +629,7 @@
   }
 
   function matchEnglishYearsOption(optionText, yearsNum) {
-    const t = optionText.toLowerCase().trim();
+    const t = normLower(optionText).trim();
     if (!t || Number.isNaN(yearsNum)) return false;
 
     const rangeMatch = t.match(/(\d+)\s*[-–]\s*(\d+)/);
@@ -609,7 +661,7 @@
   function matchCountryCodeText(text, countryCode) {
     const code = (countryCode || "+90").trim();
     const digits = code.replace(/\D/g, "");
-    const t = text.toLowerCase().trim();
+    const t = normLower(text).trim();
     if (!t) return false;
     if (t.includes(code)) return true;
     if (digits && new RegExp(`(^|\\D)${digits}(\\D|$)`).test(t)) return true;
@@ -679,8 +731,8 @@
       }[monthPad] || [];
 
       const opt = options.find((o) => {
-        const val = o.value.trim().toLowerCase();
-        const txt = o.text.trim().toLowerCase();
+        const val = normLower(o.value).trim();
+        const txt = normLower(o.text).trim();
         return (
           val === monthPad ||
           val === monthNum ||
@@ -718,7 +770,7 @@
   }
 
   function matchCustomDropdownOption(optText, ctx, settings) {
-    const t = optText.toLowerCase().trim();
+    const t = normLower(optText).trim();
     if (!t) return false;
 
     if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|phone\s*code|calling\s*code|alan\s*kodu|prefix)/.test(ctx)) {
@@ -765,20 +817,30 @@
     if (!isKnownDropdown) return false;
 
     autoFilledElements.add(el);
-    el.click();
-    setTimeout(() => {
-      const options = queryAllDeep(
-        '[role="option"], [role="listbox"] li, .MuiMenuItem-root, .ant-select-item-option, .select2-results__option, .dropdown-item, [data-value]'
-      ).filter(isVisible);
+    comboboxQueue = comboboxQueue.then(
+      () =>
+        new Promise((resolve) => {
+          if (!isVisible(el)) {
+            resolve();
+            return;
+          }
+          runInternal(() => el.click());
+          setTimeout(() => {
+            const options = queryAllDeep(
+              '[role="option"], [role="listbox"] li, .MuiMenuItem-root, .ant-select-item-option, .select2-results__option, .dropdown-item, [data-value]'
+            ).filter(isVisible);
 
-      const match = options.find((opt) =>
-        matchCustomDropdownOption(opt.textContent || opt.getAttribute("aria-label") || "", ctx, settings)
-      );
-      if (match) {
-        match.click();
-        markFilled(el);
-      }
-    }, 60);
+            const match = options.find((opt) =>
+              matchCustomDropdownOption(opt.textContent || opt.getAttribute("aria-label") || "", ctx, settings)
+            );
+            if (match) {
+              runInternal(() => match.click());
+              markFilled(el);
+            }
+            setTimeout(resolve, 60);
+          }, 80);
+        })
+    );
     return true;
   }
 
@@ -786,39 +848,51 @@
     const buttons = queryAllDeep('button, [role="button"]').filter(isVisible);
     for (const btn of buttons) {
       if (autoFilledElements.has(btn) || userEditedElements.has(btn)) continue;
-      const txt = (btn.textContent || btn.getAttribute("aria-label") || "").toLowerCase().trim();
+      const txt = normLower(btn.textContent || btn.getAttribute("aria-label") || "").trim();
       if (!txt || txt.length > 25) continue;
 
       const container = btn.closest("div, fieldset, [role='group'], [role='listitem']");
       if (!container || container.textContent.length > 250) continue;
-      const containerCtx = container.textContent.toLowerCase();
+      const containerCtx = normLower(container.textContent);
 
       if (/(cinsiyet|gender|sex)/.test(containerCtx) && matchGenderOption(txt, settings.gender)) {
         const groupKey = `btn-gender-${containerCtx.slice(0, 40)}`;
         if (handledRadioGroups.has(groupKey)) continue;
         handledRadioGroups.add(groupKey);
         autoFilledElements.add(btn);
-        btn.click();
+        runInternal(() => btn.click());
         markFilled(btn);
       }
     }
   }
 
   function fillAriaRadios(settings) {
-    const ariaRadios = Array.from(document.querySelectorAll('[role="radio"]')).filter(isVisible);
+    const ariaRadios = queryAllDeep('[role="radio"]').filter(isVisible);
     for (const el of ariaRadios) {
       if (autoFilledElements.has(el) || userEditedElements.has(el)) continue;
 
       const group = el.closest('[role="radiogroup"]');
-      const groupCtx = (group ? group.textContent : getElementContext(el)).toLowerCase();
-      const optionText = (
+      const groupParts = [];
+      if (group) {
+        if (group.getAttribute("aria-label")) groupParts.push(group.getAttribute("aria-label"));
+        const gLbl = group.getAttribute("aria-labelledby");
+        if (gLbl) {
+          for (const id of gLbl.split(/\s+/)) {
+            const ref = document.getElementById(id);
+            if (ref) groupParts.push(ref.textContent);
+          }
+        }
+        groupParts.push(group.textContent);
+      } else {
+        groupParts.push(getElementContext(el));
+      }
+      const groupCtx = normLower(groupParts.join(" "));
+      const optionText = normLower(
         el.getAttribute("aria-label") ||
         el.getAttribute("data-value") ||
         el.textContent ||
         ""
-      )
-        .toLowerCase()
-        .trim();
+      ).trim();
 
       const groupKey = group || groupCtx.slice(0, 60);
       if (handledRadioGroups.has(groupKey)) continue;
@@ -826,7 +900,7 @@
       if (/(cinsiyet|gender|sex)/.test(groupCtx) && matchGenderOption(optionText, settings.gender)) {
         handledRadioGroups.add(groupKey);
         autoFilledElements.add(el);
-        el.click();
+        runInternal(() => el.click());
         markFilled(el);
       } else if (
         /(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(groupCtx) &&
@@ -835,7 +909,7 @@
       ) {
         handledRadioGroups.add(groupKey);
         autoFilledElements.add(el);
-        el.click();
+        runInternal(() => el.click());
         markFilled(el);
       }
     }
@@ -914,16 +988,22 @@
       if (type === "email" || /(mail|eposta|e-posta)/.test(ctx)) {
         valueToSet = settings.email;
       } else if (type === "tel" || /\b(tel|telefon|telephone|phone|cep|gsm|mobile|cell|contact\s*number)\b/.test(ctx)) {
-        let phoneVal = settings.phone || "";
+        let phoneVal = (settings.phone || "").replace(/\s+/g, "");
+        const ph = normLower(el.placeholder || "");
         if ((el.maxLength === 10 || hasCountryCodeField) && phoneVal.startsWith("0") && phoneVal.length === 11) {
           phoneVal = phoneVal.slice(1);
+        } else if (el.maxLength === 11 && phoneVal.length === 10 && phoneVal.startsWith("5")) {
+          phoneVal = `0${phoneVal}`;
+        } else if (!hasCountryCodeField && ph.includes("+") && !phoneVal.startsWith("+")) {
+          const stripped = phoneVal.startsWith("0") ? phoneVal.slice(1) : phoneVal;
+          phoneVal = `${settings.countryCode || "+90"}${stripped}`;
         }
         valueToSet = phoneVal;
       } else if (type === "date" || /(doğum|dogum|birth|dob)/.test(ctx)) {
         if (settings.birthYear && settings.birthMonth && settings.birthDay) {
           const d = settings.birthDay.padStart(2, "0");
           const m = settings.birthMonth.padStart(2, "0");
-          const ph = (el.placeholder || "").toLowerCase();
+          const ph = normLower(el.placeholder || "");
           if (type === "date" || ph.includes("yyyy-mm") || ph.includes("yyyy-aa")) {
             valueToSet = `${settings.birthYear}-${m}-${d}`;
           } else if (ph.includes("/")) {
@@ -952,7 +1032,10 @@
         /(ad\s*soyad|ad-soyad|isim\s*soyisim|full\s*name|fullname|name\s*surname|candidate\s*name|your\s*name)/.test(ctx)
       ) {
         valueToSet = `${settings.firstName} ${settings.lastName}`.trim();
-      } else if (/\b(ad|adınız|adiniz|isim|first\s*name|firstname|given\s*name|forename|name)\b/.test(ctx)) {
+      } else if (
+        /\b(ad|adınız|adiniz|isim|first\s*name|firstname|given\s*name|forename|name)\b/.test(ctx) &&
+        !/(company|business|school|university|institution|emergency|contact|parent|guardian|father|mother|card|holder|bank|user|file|center|centre|venue|şehir|sehir|il|ilçe|ilce|okul|kurum|şirket|sirket|kart|veli|anne|baba|acil)/.test(ctx)
+      ) {
         valueToSet = hasSeparateLastName
           ? settings.firstName
           : `${settings.firstName} ${settings.lastName}`.trim();
@@ -974,13 +1057,33 @@
   }
 
   function tryClickNextButton() {
+    const elapsed = Date.now() - lastUserInputAt;
+    if (elapsed < 800) {
+      setTimeout(scheduleCycle, 850 - elapsed);
+      return;
+    }
+    const activeEl = document.activeElement;
+    if (activeEl && isFillableElement(activeEl) && userEditedElements.has(activeEl)) {
+      return;
+    }
+
     const allFields = queryAllDeep("input, select, textarea").filter(isFillableElement);
     const hasEmptyRequired = allFields.some((el) => {
       if (!el.required && el.getAttribute("aria-required") !== "true") return false;
-      if (el.type === "radio" || el.type === "checkbox") return false;
+      if (el.type === "checkbox") return !el.checked;
+      if (el.type === "radio") {
+        if (!el.name) return !el.checked;
+        return !allFields.some((r) => r.type === "radio" && r.name === el.name && r.checked);
+      }
       return (el.value || "").trim() === "";
     });
     if (hasEmptyRequired) return;
+
+    const anyFilledOnStep = allFields.some((el) => {
+      if (el.type === "radio" || el.type === "checkbox") return el.checked;
+      return (el.value || "").trim() !== "";
+    });
+    if (allFields.length > 0 && !anyFilledOnStep) return;
 
     const buttons = queryAllDeep(
       'button, input[type="button"], input[type="submit"], a[role="button"], [role="button"], a'
@@ -1034,7 +1137,7 @@
       clickedNextButtons.add(btn);
       setTimeout(() => {
         if (isVisible(btn) && !btn.disabled) {
-          btn.click();
+          runInternal(() => btn.click());
           setTimeout(scheduleCycle, 100);
         }
       }, 250);
@@ -1065,14 +1168,14 @@
 
     for (const el of candidates) {
       if (clickedNextButtons.has(el) || el.disabled) continue;
-      const text = (el.textContent || el.value || el.getAttribute("aria-label") || "")
-        .toLowerCase()
+      const text = normLower(el.textContent || el.value || el.getAttribute("aria-label") || "")
         .replace(/\s+/g, " ")
         .trim();
       if (!text || text.length > 50) continue;
       if (guestPatterns.some((p) => text === p || text.includes(p))) {
         clickedNextButtons.add(el);
-        el.click();
+        guestSkipPendingUntil = Date.now() + 1500;
+        runInternal(() => el.click());
         return true;
       }
     }
@@ -1082,13 +1185,19 @@
   function runCycle() {
     if (!currentSettings || !currentSettings.autoFillEnabled) return;
     if (isLoginScreen()) {
-      if ((currentSettings.authMode || "guest") === "guest" && tryGuestSkipOnLogin()) {
-        return;
+      if ((currentSettings.authMode || "guest") === "guest") {
+        if (tryGuestSkipOnLogin()) {
+          return;
+        }
+        if (Date.now() < guestSkipPendingUntil) {
+          return;
+        }
       }
       stopSniper();
       showLoginWarningBadge();
       return;
     }
+    removeLoginWarningBadge();
     if (handleIdpNoSession(currentSettings)) return;
     if (handleBilkentPage(currentSettings)) return;
     tryPassAgeGate();
@@ -1124,7 +1233,9 @@
   document.addEventListener(
     "input",
     (e) => {
+      if (internalActionDepth > 0) return;
       if (e.isTrusted && e.target) {
+        lastUserInputAt = Date.now();
         userEditedElements.add(e.target);
       }
     },
@@ -1134,7 +1245,9 @@
   document.addEventListener(
     "change",
     (e) => {
+      if (internalActionDepth > 0) return;
       if (e.isTrusted && e.target) {
+        lastUserInputAt = Date.now();
         userEditedElements.add(e.target);
         if (e.target.type === "radio" && e.target.name) {
           handledRadioGroups.add(e.target.name);

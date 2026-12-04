@@ -214,6 +214,8 @@ function saveSettings(event) {
 document.addEventListener("DOMContentLoaded", () => {
   populateDateDropdowns();
   loadSettings();
+  document.getElementById("autoFillEnabled").addEventListener("change", saveSettings);
+  document.getElementById("sniperMode").addEventListener("change", saveSettings);
   document.getElementById("settingsForm").addEventListener("submit", saveSettings);
   document.getElementById("authMode").addEventListener("change", (e) => {
     chrome.storage.local.get({ savedIdpCookies: [] }, (data) => {
