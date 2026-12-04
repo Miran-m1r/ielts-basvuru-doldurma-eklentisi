@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Book an IELTS Test | IDP IELTS (Simülasyon)</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; background: #f8fafc; color: #0f172a; padding: 24px; }
+    .topbar { max-width: 780px; margin: 0 auto 20px; display: flex; align-items: center; justify-content: space-between; }
+    .brand { font-size: 22px; font-weight: 800; color: #e11d48; }
+    .card { max-width: 780px; margin: 0 auto; background: #fff; border-radius: 12px; padding: 28px; box-shadow: 0 2px 12px rgba(0,0,0,0.06); }
+    .empty-state { text-align: center; padding: 48px 16px; }
+    .empty-state h2 { color: #e11d48; font-size: 20px; margin-bottom: 10px; }
+    .empty-state p { color: #475569; font-size: 14px; }
+    .btn { padding: 11px 20px; border: none; border-radius: 8px; font-size: 14px; font-weight: 700; cursor: pointer; }
+    .btn-primary { background: #e11d48; color: #fff; }
+    .btn-secondary { background: #e2e8f0; color: #1e293b; }
+    .form-grid { display: flex; flex-direction: column; gap: 14px; margin-top: 16px; }
+    .row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .field { display: flex; flex-direction: column; gap: 5px; }
+    .field label { font-size: 13px; font-weight: 600; color: #334155; }
+    .field input, .field select { padding: 9px 11px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+    .phone-row { display: grid; grid-template-columns: 120px 1fr; gap: 8px; }
+    .dob-row { display: grid; grid-template-columns: 1fr 1.2fr 1fr; gap: 8px; }
+    .radio-group { display: flex; gap: 16px; padding: 6px 0; }
+    .log-box { max-width: 780px; margin: 16px auto 0; background: #0f172a; color: #4ade80; font-family: monospace; font-size: 12px; padding: 12px; border-radius: 8px; min-height: 90px; }
+  </style>
+</head>
+<body>
+  <div class="topbar">
+    <div class="brand">idp IELTS</div>
+    <a href="test-bilkent-sim.html" style="font-size:13px;color:#0284c7;">← Bilkent Sayfasına Dön</a>
+  </div>
+
+  <div class="card" id="app"></div>
+  <div class="log-box" id="logBox"></div>
+
+  <script>
+    const app = document.getElementById("app");
+    const logBox = document.getElementById("logBox");
+    const params = new URLSearchParams(window.location.search);
+    const slot = params.get("slot") || "1300";
+
+    function log(msg) {
+      const t = new Date().toLocaleTimeString("tr-TR");
+      logBox.innerHTML += `[${t}] ${msg}<br>`;
+    }
+
+    if (slot === "0900") {
+      app.innerHTML = `
+        <div class="empty-state">
+          <h2>Oh no, we couldn’t find any matching test sessions</h2>
+          <p>Explore other available sessions by using an alternative link provided by your referral partner, school, or test centre.</p>
+        </div>
+      `;
+      log("09:00 seansı dolu simülasyonu — Sniper açıksa Bilkent'e geri dönüp 13:00'ı denemeli.");
+    } else {
+      renderPreForm();
+    }
+
+    function renderPreForm() {
+      app.innerHTML = `
+        <h2>IELTS Academic — Available Session (${slot.slice(0,2)}:${slot.slice(2)})</h2>
+        <p style="margin:10px 0 18px;color:#475569;">Session available! Click below to start your registration.</p>
+        <button class="btn btn-primary" id="bookBtn">Book Test</button>
+      `;
+      document.getElementById("bookBtn").addEventListener("click", () => {
+        log("Book Test butonuna tıklandı → Misafir/Giriş adımına geçiliyor...");
+        renderAuthOrGuest();
+      });
+    }
+
+    function renderAuthOrGuest() {
+      app.innerHTML = `
+        <h2>Sign in or continue as guest</h2>
+        <p style="margin:10px 0 18px;color:#475569;">You can sign in to your IDP account or continue without signing in.</p>
+        <div class="field" style="max-width:320px;margin-bottom:14px;">
+          <label for="loginPass">Password (Sign in)</label>
+          <input type="password" id="loginPass" placeholder="Password" />
+        </div>
+        <div style="display:flex;gap:10px;">
+          <button class="btn btn-secondary" type="button" onclick="alert('Login simülasyonu')">Sign In</button>
+          <button class="btn btn-primary" type="button" id="guestBtn">Continue as guest</button>
+        </div>
+      `;
+      document.getElementById("guestBtn").addEventListener("click", () => {
+        log("Continue as guest tıklandı → Adım 1 (Form) açılıyor...");
+        renderStep1();
+      });
+    }
+
+    function renderStep1() {
+      app.innerHTML = `
+        <h2>Step 1 of 2 — Candidate Details</h2>
+        <form id="step1Form" class="form-grid" onsubmit="return false;">
+          <div class="row">
+            <div class="field">
+              <label for="firstName">First Name</label>
+              <input type="text" id="firstName" name="first_name" required />
+            </div>
+            <div class="field">
+              <label for="lastName">Last Name</label>
+              <input type="text" id="lastName" name="last_name" required />
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="bilkentId">Bilkent ID / Student ID</label>
+              <input type="text" id="bilkentId" name="student_id" required />
+            </div>
+            <div class="field">
+              <label>Gender</label>
+              <div class="radio-group">
+                <label><input type="radio" name="gender" value="male" /> Male</label>
+                <label><input type="radio" name="gender" value="female" /> Female</label>
+              </div>
+            </div>
+          </div>
+
+          <div class="field">
+            <label for="phone">Mobile Number</label>
+            <div class="phone-row">
+              <select id="dialCode" name="country_code">
+                <option value="+1">US (+1)</option>
+                <option value="+44">UK (+44)</option>
+                <option value="+90">Turkey (+90)</option>
+              </select>
+              <input type="tel" id="phone" name="phone" required />
+            </div>
+          </div>
+
+          <label style="display:flex;align-items:center;gap:8px;font-size:13.5px;">
+            <input type="checkbox" id="age18Check" /> I confirm that I am 18 or older
+          </label>
+
+          <div>
+            <button type="button" class="btn btn-primary" id="nextBtn">Next</button>
+          </div>
+        </form>
+      `;
+      document.getElementById("nextBtn").addEventListener("click", () => {
+        log("Next butonuna tıklandı → Adım 2 açılıyor...");
+        renderStep2();
+      });
+    }
+
+    function renderStep2() {
+      const months = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+      let dOpts = '<option value="">Day</option>';
+      for (let d = 1; d <= 31; d++) dOpts += `<option value="${String(d).padStart(2,'0')}">${d}</option>`;
+      let mOpts = '<option value="">Month</option>';
+      months.forEach((m, i) => mOpts += `<option value="${String(i+1).padStart(2,'0')}">${m}</option>`);
+      let yOpts = '<option value="">Year</option>';
+      for (let y = 2016; y >= 1950; y--) yOpts += `<option value="${y}">${y}</option>`;
+
+      app.innerHTML = `
+        <h2>Step 2 of 2 — Identity &amp; Final Review</h2>
+        <form id="step2Form" class="form-grid" onsubmit="return false;">
+          <div class="row">
+            <div class="field">
+              <label for="email">Email Address</label>
+              <input type="email" id="email" name="email" required />
+            </div>
+            <div class="field">
+              <label for="passport">T.C. Kimlik / Passport No</label>
+              <input type="text" id="passport" name="passport_no" maxlength="11" required />
+            </div>
+          </div>
+
+          <div class="field">
+            <label>Date of Birth</label>
+            <div class="dob-row">
+              <select id="dobDay" aria-label="Day">${dOpts}</select>
+              <select id="dobMonth" aria-label="Month">${mOpts}</select>
+              <select id="dobYear" aria-label="Year">${yOpts}</select>
+            </div>
+          </div>
+
+          <div class="row">
+            <div class="field">
+              <label for="engYears">How long have you been studying English?</label>
+              <select id="engYears" name="english_years">
+                <option value="">Select</option>
+                <option value="0-1">0-1 years</option>
+                <option value="2-3">2-3 years</option>
+                <option value="3-5">3-5 years</option>
+                <option value="5+">More than 5 years (5+)</option>
+              </select>
+            </div>
+            <div class="field">
+              <label for="testCenter">Test Centre (Manual — Red Border)</label>
+              <select id="testCenter" name="test_center">
+                <option value="">Select centre</option>
+                <option value="ankara">Ankara - Bilkent</option>
+              </select>
+            </div>
+          </div>
+
+          <div>
+            <button type="submit" class="btn btn-primary" onclick="alert('Başarıyla tamamlandı! (Eklenti buna kendi basmamalı)')">Submit Registration</button>
+          </div>
+        </form>
+      `;
+      log("Adım 2 çizildi. Eklenti Submit butonuna BASMAMALI!");
+    }
+  </script>
+</body>
+</html>

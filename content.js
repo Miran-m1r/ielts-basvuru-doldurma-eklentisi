@@ -149,11 +149,17 @@
   }
 
   function isBilkentPage() {
-    return window.location.hostname.includes("prep.bilkent.edu.tr");
+    return (
+      window.location.hostname.includes("prep.bilkent.edu.tr") ||
+      window.location.pathname.includes("test-bilkent-sim.html")
+    );
   }
 
   function isIdpPage() {
-    return window.location.hostname.includes("ielts.idp.com");
+    return (
+      window.location.hostname.includes("ielts.idp.com") ||
+      window.location.pathname.includes("test-idp-sim.html")
+    );
   }
 
   function isLoginScreen() {
