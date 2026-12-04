@@ -412,19 +412,31 @@
     if (!settings.sniperMode) return false;
 
     bilkentNavigated = true;
-    const strategy = settings.sessionStrategy || "skip_first";
+    const strategy = settings.sessionStrategy || "near_end";
     let defaultIdx = 0;
     if (settings.bilkentNextIndex === undefined && links.length >= 2) {
-      if (strategy === "skip_first") defaultIdx = 1;
-      else if (strategy === "last") defaultIdx = links.length - 1;
+      if (strategy === "near_end") {
+        defaultIdx = Math.min(links.length - 1, Math.ceil((links.length - 1) * 0.8));
+      } else if (strategy === "last") {
+        defaultIdx = links.length - 1;
+      } else if (strategy === "skip_first") {
+        defaultIdx = 1;
+      }
     }
-    const idx = Number(settings.bilkentNextIndex !== undefined ? settings.bilkentNextIndex : defaultIdx) % links.length;
+    const idx =
+      Number(settings.bilkentNextIndex !== undefined ? settings.bilkentNextIndex : defaultIdx) %
+      links.length;
     const targetLink = links[idx];
+
+    const nextIdx =
+      strategy === "near_end" || strategy === "last"
+        ? (idx - 1 + links.length) % links.length
+        : (idx + 1) % links.length;
 
     chrome.storage.local.set(
       {
         lastBilkentUrl: window.location.href,
-        bilkentNextIndex: (idx + 1) % links.length
+        bilkentNextIndex: nextIdx
       },
       () => {
         window.location.href = targetLink.href;
@@ -1043,9 +1055,13 @@
     return Number(m[1]) * 60 + Number(m[2]);
   }
 
-  function pickBestTimeOption(items, getText, preferredTime, sessionStrategy = "skip_first") {
+  function pickBestTimeOption(items, getText, preferredTime, sessionStrategy = "near_end") {
     if (!items || items.length === 0) return null;
     if (!preferredTime || preferredTime === "any") {
+      if (sessionStrategy === "near_end") {
+        const idx = Math.min(items.length - 1, Math.ceil((items.length - 1) * 0.8));
+        return items[idx];
+      }
       if (sessionStrategy === "last") return items[items.length - 1];
       if (sessionStrategy === "skip_first" && items.length >= 2) return items[1];
       return items[0];
@@ -1056,10 +1072,15 @@
     if (exact) return exact;
 
     const pool =
-      sessionStrategy === "skip_first" && items.length >= 2 ? items.slice(1) : items;
+      (sessionStrategy === "skip_first" || sessionStrategy === "near_end") && items.length >= 2
+        ? items.slice(1)
+        : items;
 
     const targetMins = timeToMinutes(target24);
     if (targetMins === null) {
+      if (sessionStrategy === "near_end") {
+        return pool[Math.min(pool.length - 1, Math.ceil((pool.length - 1) * 0.8))];
+      }
       return sessionStrategy === "last" ? pool[pool.length - 1] : pool[0];
     }
 
@@ -1666,7 +1687,7 @@
         return /^(select|choose|book|seç|sec)/.test(t);
       });
       const pool = slotSelectBtns.length > 0 ? slotSelectBtns : matchingButtons;
-      const strategy = (currentSettings && currentSettings.sessionStrategy) || "skip_first";
+      const strategy = (currentSettings && currentSettings.sessionStrategy) || "near_end";
       chosenBtn = pickBestTimeOption(
         pool,
         (btn) => {

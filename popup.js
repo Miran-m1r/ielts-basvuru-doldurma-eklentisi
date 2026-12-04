@@ -80,7 +80,7 @@ function loadSettings() {
       idExpiryYear: String(new Date().getFullYear() + 5),
       englishYears: "",
       preferredTime: "any",
-      sessionStrategy: "skip_first",
+      sessionStrategy: "near_end",
       targetDate: "",
       scheduledStartTime: "",
       reloadIntervalMs: "600",
@@ -109,7 +109,7 @@ function loadSettings() {
         data.idExpiryYear || String(new Date().getFullYear() + 5);
       document.getElementById("englishYears").value = data.englishYears || "";
       document.getElementById("preferredTime").value = data.preferredTime || "any";
-      document.getElementById("sessionStrategy").value = data.sessionStrategy || "skip_first";
+      document.getElementById("sessionStrategy").value = data.sessionStrategy || "near_end";
       document.getElementById("targetDate").value = data.targetDate || "";
       document.getElementById("scheduledStartTime").value = data.scheduledStartTime || "";
       document.getElementById("reloadIntervalMs").value = data.reloadIntervalMs || "600";
@@ -227,7 +227,7 @@ function saveSettings(event) {
     idExpiryYear: document.getElementById("idExpiryYear").value,
     englishYears: document.getElementById("englishYears").value.trim(),
     preferredTime: document.getElementById("preferredTime").value || "any",
-    sessionStrategy: document.getElementById("sessionStrategy").value || "skip_first",
+    sessionStrategy: document.getElementById("sessionStrategy").value || "near_end",
     targetDate: document.getElementById("targetDate").value.trim(),
     scheduledStartTime: document.getElementById("scheduledStartTime").value.trim(),
     reloadIntervalMs,
