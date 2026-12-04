@@ -412,7 +412,13 @@
     if (!settings.sniperMode) return false;
 
     bilkentNavigated = true;
-    const idx = Number(settings.bilkentNextIndex || 0) % links.length;
+    const strategy = settings.sessionStrategy || "skip_first";
+    let defaultIdx = 0;
+    if (settings.bilkentNextIndex === undefined && links.length >= 2) {
+      if (strategy === "skip_first") defaultIdx = 1;
+      else if (strategy === "last") defaultIdx = links.length - 1;
+    }
+    const idx = Number(settings.bilkentNextIndex !== undefined ? settings.bilkentNextIndex : defaultIdx) % links.length;
     const targetLink = links[idx];
 
     chrome.storage.local.set(
@@ -557,8 +563,16 @@
     const container = el.closest(
       ".form-group, .field, .form-field, .input-group, .mat-form-field, .ant-form-item, [role='listitem'], fieldset, tr, li, div, p, td, th"
     );
-    if (container && container.textContent.length < 350) {
+    if (container && container.textContent.length < 450) {
       parts.push(container.textContent);
+    }
+
+    const parentFieldset = el.closest("fieldset, section, [class*='section']");
+    if (parentFieldset) {
+      const heading = parentFieldset.querySelector(":scope > legend, :scope > h1, :scope > h2, :scope > h3, :scope > h4");
+      if (heading && heading.textContent.length < 120) {
+        parts.push(heading.textContent);
+      }
     }
 
     return normLower(parts.join(" ")).replace(/\s+/g, " ").trim();
@@ -824,6 +838,71 @@
     return opts.some((o) => /\+90|\+44|\+49/.test(o.text) || /\+90|\+44|\+49/.test(o.value));
   }
 
+  function isExpiryDateContext(ctx) {
+    return /(expir|valid\s*until|valid\s*thru|son\s*geçerlilik|son\s*gecerlilik|geçerlilik\s*tarihi|gecerlilik\s*tarihi|bitiş\s*tarihi|bitis\s*tarihi)/.test(
+      ctx
+    );
+  }
+
+  function isNationalityContext(ctx) {
+    return (
+      /(\bnationality\b|\bnation\b|\bcitizenship\b|country\s*of\s*nationality|country\s*of\s*residence|country\s*of\s*birth|\bcountry\b|\buyruk\b|uyruğu|uyrugu|vatandaşlık|vatandaslik|\bülke\b|\bulke\b)/.test(
+        ctx
+      ) && !/(code|dial|phone|tel|prefix|isd|national\s*id|first\s*name|last\s*name|given\s*name|family\s*name|surname)/.test(ctx)
+    );
+  }
+
+  function matchNationalityOption(text, nationality) {
+    const t = normLower(text).trim();
+    if (!t) return false;
+    const target = normLower(nationality || "Turkey").trim();
+    if (target === "turkey") {
+      return (
+        t === "tr" ||
+        t === "tur" ||
+        t.includes("turkey") ||
+        t.includes("türkiye") ||
+        t.includes("turkiye")
+      );
+    }
+    if (target === "azerbaijan") {
+      return t === "az" || t === "aze" || t.includes("azerbaijan") || t.includes("azerbaycan");
+    }
+    if (target === "cyprus") {
+      return (
+        t.includes("cyprus") ||
+        t.includes("kıbrıs") ||
+        t.includes("kibris") ||
+        t.includes("kktc") ||
+        t.includes("trnc")
+      );
+    }
+    return t.includes(target);
+  }
+
+  function isIdTypeContext(ctx) {
+    return /(document\s*type|id\s*type|identification\s*type|identity\s*type|identification\s*document|belge\s*türü|belge\s*turu|kimlik\s*türü|kimlik\s*turu|passport\s*or\s*national)/.test(
+      ctx
+    );
+  }
+
+  function matchIdTypeOption(text, idType) {
+    const t = normLower(text).trim();
+    if (!t) return false;
+    if (idType === "passport") {
+      return (t.includes("passport") || t.includes("pasaport")) && !t.includes("national");
+    }
+    return (
+      t.includes("national id") ||
+      t.includes("national identity") ||
+      t.includes("identity card") ||
+      t.includes("id card") ||
+      t.includes("kimlik") ||
+      t.includes("nüfus") ||
+      t.includes("nufus")
+    );
+  }
+
   function fillSelectElement(el, ctx, settings) {
     const options = Array.from(el.options);
     if (options.length === 0) return false;
@@ -831,6 +910,26 @@
     if (isCountryCodeSelect(el, ctx)) {
       const code = settings.countryCode || "+90";
       const opt = options.find((o) => matchCountryCodeText(`${o.text} ${o.value}`, code));
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
+
+    if (isIdTypeContext(ctx) || options.some((o) => /national\s*id|identity\s*card/i.test(o.text))) {
+      const opt = options.find((o) =>
+        matchIdTypeOption(`${o.text} ${o.value}`, settings.idType || "national_id")
+      );
+      if (opt) {
+        setNativeValue(el, opt.value);
+        return true;
+      }
+    }
+
+    if (isNationalityContext(ctx)) {
+      const opt = options.find((o) =>
+        matchNationalityOption(`${o.text} ${o.value}`, settings.nationality || "Turkey")
+      );
       if (opt) {
         setNativeValue(el, opt.value);
         return true;
@@ -845,9 +944,14 @@
       }
     }
 
-    if (/\b(gün|gun|day)\b/.test(ctx) && settings.birthDay) {
-      const dayNum = String(Number(settings.birthDay));
-      const dayPad = settings.birthDay.padStart(2, "0");
+    const isExpiry = isExpiryDateContext(ctx);
+    const targetDay = isExpiry ? settings.idExpiryDay : settings.birthDay;
+    const targetMonth = isExpiry ? settings.idExpiryMonth : settings.birthMonth;
+    const targetYear = isExpiry ? settings.idExpiryYear : settings.birthYear;
+
+    if (/\b(gün|gun|day)\b/.test(ctx) && targetDay) {
+      const dayNum = String(Number(targetDay));
+      const dayPad = targetDay.padStart(2, "0");
       const opt = options.find((o) => {
         const val = normLower(o.value).replace(/(st|nd|rd|th)\b/g, "").trim();
         const txt = normLower(o.text).replace(/(st|nd|rd|th)\b/g, "").trim();
@@ -859,9 +963,9 @@
       }
     }
 
-    if (/\b(ay|month)\b/.test(ctx) && settings.birthMonth) {
-      const monthNum = String(Number(settings.birthMonth));
-      const monthPad = settings.birthMonth.padStart(2, "0");
+    if (/\b(ay|month)\b/.test(ctx) && targetMonth) {
+      const monthNum = String(Number(targetMonth));
+      const monthPad = targetMonth.padStart(2, "0");
       const monthNames = {
         "01": ["ocak", "january", "jan"],
         "02": ["şubat", "subat", "february", "feb"],
@@ -894,9 +998,9 @@
       }
     }
 
-    if (/\b(yıl|yil|year)\b/.test(ctx) && !/(ingilizce|english|öğrenim|duration|süre)/.test(ctx) && settings.birthYear) {
+    if (/\b(yıl|yil|year)\b/.test(ctx) && !/(ingilizce|english|öğrenim|duration|süre)/.test(ctx) && targetYear) {
       const opt = options.find(
-        (o) => o.value.trim() === settings.birthYear || o.text.trim() === settings.birthYear
+        (o) => o.value.trim() === targetYear || o.text.trim() === targetYear
       );
       if (opt) {
         setNativeValue(el, opt.value);
@@ -924,7 +1028,7 @@
         return t && !/^(select|choose|seç|sec|seçiniz|seciniz|please|--)/.test(t) && !/(full|sold\s*out|unavailable|dolu)/.test(t);
       });
       if (validOpts.length > 0) {
-        const chosen = pickBestTimeOption(validOpts, (o) => o.text, settings.preferredTime);
+        const chosen = pickBestTimeOption(validOpts, (o) => o.text, settings.preferredTime, settings.sessionStrategy);
         setNativeValue(el, chosen.value);
         return true;
       }
@@ -939,20 +1043,29 @@
     return Number(m[1]) * 60 + Number(m[2]);
   }
 
-  function pickBestTimeOption(items, getText, preferredTime) {
+  function pickBestTimeOption(items, getText, preferredTime, sessionStrategy = "skip_first") {
     if (!items || items.length === 0) return null;
-    if (!preferredTime || preferredTime === "any") return items[0];
+    if (!preferredTime || preferredTime === "any") {
+      if (sessionStrategy === "last") return items[items.length - 1];
+      if (sessionStrategy === "skip_first" && items.length >= 2) return items[1];
+      return items[0];
+    }
 
     const target24 = extractTimeCandidates24(preferredTime)[0] || preferredTime;
     const exact = items.find((item) => extractTimeCandidates24(getText(item)).includes(target24));
     if (exact) return exact;
 
-    const targetMins = timeToMinutes(target24);
-    if (targetMins === null) return items[0];
+    const pool =
+      sessionStrategy === "skip_first" && items.length >= 2 ? items.slice(1) : items;
 
-    let bestItem = items[0];
+    const targetMins = timeToMinutes(target24);
+    if (targetMins === null) {
+      return sessionStrategy === "last" ? pool[pool.length - 1] : pool[0];
+    }
+
+    let bestItem = pool[0];
     let bestDiff = Infinity;
-    for (const item of items) {
+    for (const item of pool) {
       const candidates = extractTimeCandidates24(getText(item));
       for (const c of candidates) {
         const mins = timeToMinutes(c);
@@ -974,16 +1087,27 @@
     if (/(ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|dialling\s*code|dialing\s*code|phone\s*code|calling\s*code|intl\s*code|international\s*code|isd|alan\s*kodu|prefix)/.test(ctx)) {
       return matchCountryCodeText(t, settings.countryCode || "+90");
     }
+    if (isIdTypeContext(ctx)) {
+      return matchIdTypeOption(t, settings.idType || "national_id");
+    }
+    if (isNationalityContext(ctx)) {
+      return matchNationalityOption(t, settings.nationality || "Turkey");
+    }
     if (/\b(cinsiyet|gender|sex)\b/.test(ctx)) {
       return matchGenderOption(t, settings.gender);
     }
-    if (/\b(gün|gun|day)\b/.test(ctx) && settings.birthDay) {
+    const isExpiry = isExpiryDateContext(ctx);
+    const targetDay = isExpiry ? settings.idExpiryDay : settings.birthDay;
+    const targetMonth = isExpiry ? settings.idExpiryMonth : settings.birthMonth;
+    const targetYear = isExpiry ? settings.idExpiryYear : settings.birthYear;
+
+    if (/\b(gün|gun|day)\b/.test(ctx) && targetDay) {
       const cleanT = t.replace(/(st|nd|rd|th)\b/g, "").trim();
-      return cleanT === settings.birthDay.padStart(2, "0") || cleanT === String(Number(settings.birthDay));
+      return cleanT === targetDay.padStart(2, "0") || cleanT === String(Number(targetDay));
     }
-    if (/\b(ay|month)\b/.test(ctx) && settings.birthMonth) {
-      const monthPad = settings.birthMonth.padStart(2, "0");
-      const monthNum = String(Number(settings.birthMonth));
+    if (/\b(ay|month)\b/.test(ctx) && targetMonth) {
+      const monthPad = targetMonth.padStart(2, "0");
+      const monthNum = String(Number(targetMonth));
       const monthNames = {
         "01": ["ocak", "january", "jan"],
         "02": ["şubat", "subat", "february", "feb"],
@@ -1000,8 +1124,8 @@
       }[monthPad] || [];
       return t === monthPad || t === monthNum || monthNames.some((mn) => t.includes(mn));
     }
-    if (/\b(yıl|yil|year)\b/.test(ctx) && !/(ingilizce|english|öğrenim|duration|süre)/.test(ctx) && settings.birthYear) {
-      return t === settings.birthYear;
+    if (/\b(yıl|yil|year)\b/.test(ctx) && !/(ingilizce|english|öğrenim|duration|süre)/.test(ctx) && targetYear) {
+      return t === targetYear;
     }
     if (/(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(ctx) && settings.englishYears !== "") {
       return matchEnglishYearsOption(t, Number(settings.englishYears));
@@ -1012,6 +1136,8 @@
   function fillCustomCombobox(el, ctx, settings) {
     const isKnownDropdown =
       /\b(cinsiyet|gender|sex|gün|gun|day|ay|month|yıl|yil|year)\b/.test(ctx) ||
+      isIdTypeContext(ctx) ||
+      isNationalityContext(ctx) ||
       /(ingilizce|english|süre|sure|duration|ülke\s*kodu|ulke\s*kodu|country\s*code|dial\s*code|dialling\s*code|dialing\s*code|phone\s*code|calling\s*code|intl\s*code|isd)/.test(ctx);
     if (!isKnownDropdown) return false;
 
@@ -1102,6 +1228,14 @@
         runInternal(() => el.click());
         markFilled(el);
       } else if (
+        (isIdTypeContext(groupCtx) || /national\s*id|identity\s*card|passport/.test(groupCtx)) &&
+        matchIdTypeOption(optionText, settings.idType || "national_id")
+      ) {
+        handledRadioGroups.add(groupKey);
+        autoFilledElements.add(el);
+        runInternal(() => el.click());
+        markFilled(el);
+      } else if (
         /(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(groupCtx) &&
         settings.englishYears !== "" &&
         matchEnglishYearsOption(optionText, Number(settings.englishYears))
@@ -1148,7 +1282,7 @@
         continue;
       }
 
-      const chosen = pickBestTimeOption(items, (i) => i.text, settings.preferredTime);
+      const chosen = pickBestTimeOption(items, (i) => i.text, settings.preferredTime, settings.sessionStrategy);
       if (!chosen) continue;
 
       handledRadioGroups.add(groupKey);
@@ -1221,7 +1355,7 @@
         continue;
       }
 
-      const chosen = pickBestTimeOption(items, (i) => i.text, settings.preferredTime);
+      const chosen = pickBestTimeOption(items, (i) => i.text, settings.preferredTime, settings.sessionStrategy);
       if (!chosen) continue;
 
       handledRadioGroups.add(groupEl);
@@ -1280,6 +1414,15 @@
           markFilled(el);
           continue;
         }
+        if (
+          (isIdTypeContext(ctx) || /national\s*id|identity\s*card/.test(ctx)) &&
+          matchIdTypeOption(optionText, settings.idType || "national_id")
+        ) {
+          handledRadioGroups.add(groupKey);
+          if (!el.checked) setNativeChecked(el, true);
+          markFilled(el);
+          continue;
+        }
         if (/(ingilizce|english|süre|sure|duration|years|yıl|yil)/.test(ctx) && settings.englishYears !== "") {
           if (matchEnglishYearsOption(optionText, Number(settings.englishYears))) {
             handledRadioGroups.add(groupKey);
@@ -1317,6 +1460,23 @@
           phoneVal = `${settings.countryCode || "+90"}${stripped}`;
         }
         valueToSet = phoneVal;
+      } else if (isExpiryDateContext(ctx)) {
+        if (settings.idExpiryYear && settings.idExpiryMonth && settings.idExpiryDay) {
+          const d = settings.idExpiryDay.padStart(2, "0");
+          const m = settings.idExpiryMonth.padStart(2, "0");
+          const ph = normLower(el.placeholder || "");
+          if (type === "date" || ph.includes("yyyy-mm") || ph.includes("yyyy-aa")) {
+            valueToSet = `${settings.idExpiryYear}-${m}-${d}`;
+          } else if (ph.includes("yyyy/mm") || ph.includes("yyyy/aa")) {
+            valueToSet = `${settings.idExpiryYear}/${m}/${d}`;
+          } else if (ph.includes("mm/dd")) {
+            valueToSet = `${m}/${d}/${settings.idExpiryYear}`;
+          } else if (ph.includes("/")) {
+            valueToSet = `${d}/${m}/${settings.idExpiryYear}`;
+          } else {
+            valueToSet = `${d}.${m}.${settings.idExpiryYear}`;
+          }
+        }
       } else if (type === "date" || /(doğum|dogum|birth|d\.?o\.?b)/.test(ctx)) {
         if (settings.birthYear && settings.birthMonth && settings.birthDay) {
           const d = settings.birthDay.padStart(2, "0");
@@ -1334,6 +1494,8 @@
             valueToSet = `${d}.${m}.${settings.birthYear}`;
           }
         }
+      } else if (isNationalityContext(ctx)) {
+        valueToSet = settings.nationality || "Turkey";
       } else if (
         /(bilkent\s*id|bilkent\s*no|öğrenci\s*no|ogrenci\s*no|öğrenci\s*numarası|ogrenci\s*numarasi|student\s*id|student\s*no|student\s*number|okul\s*no)/.test(ctx) &&
         !/(t\.?c\.?|kimlik|pasaport|passport|national)/.test(ctx)
@@ -1343,20 +1505,31 @@
         !/(bilkent|öğrenci|ogrenci|student|okul)/.test(ctx) &&
         (el.maxLength === 11 ||
           /(t\.?c\.?|kimlik|identity|passport|pasaport|national\s*id|national\s*identity|document\s*number|document\s*no|citizenship|id\s*card|id\s*no)/.test(ctx) ||
-          /\bid\b/.test(ctx))
+          /\bid\b/.test(ctx)) &&
+        !/(first\s*name|last\s*name|given\s*name|family\s*name|surname|full\s*name)/.test(ctx)
       ) {
         valueToSet = settings.idNumber;
       } else if (/(ingilizce|english|süre|sure|duration|years|yıl|yil|how\s*long)/.test(ctx)) {
         valueToSet = settings.englishYears;
-      } else if (/(soyad|soyisim|last\s*name|lastname|surname|family\s*name)/.test(ctx)) {
+      } else if (
+        /(soyad|soyisim|last\s*names?|lastname|surname|family\s*names?)/.test(ctx) &&
+        !/(first\s*names?|given\s*names?|forename)/.test(ctx)
+      ) {
         valueToSet = settings.lastName;
+      } else if (
+        /(first\s*names?|firstname|given\s*names?|forename|\bad\b|\badınız\b|\badiniz\b|\bisim\b)/.test(ctx) &&
+        !/(last\s*names?|surname|family\s*names?|soyad|soyisim|middle|other\s*names)/.test(ctx)
+      ) {
+        valueToSet = hasSeparateLastName
+          ? settings.firstName
+          : `${settings.firstName} ${settings.lastName}`.trim();
       } else if (
         /(ad\s*soyad|ad-soyad|isim\s*soyisim|full\s*name|fullname|name\s*surname|candidate\s*name|your\s*name)/.test(ctx)
       ) {
         valueToSet = `${settings.firstName} ${settings.lastName}`.trim();
       } else if (
-        /\b(ad|adınız|adiniz|isim|first\s*name|firstname|given\s*name|forename|name)\b/.test(ctx) &&
-        !/(middle|other\s*names|company|business|school|university|institution|emergency|contact|parent|guardian|father|mother|card|holder|bank|user|file|center|centre|venue|şehir|sehir|il|ilçe|ilce|okul|kurum|şirket|sirket|kart|veli|anne|baba|acil)/.test(ctx)
+        /\bname\b/.test(ctx) &&
+        !/(middle\s*name|other\s*names|company\s*name|business\s*name|school\s*name|university\s*name|institution\s*name|emergency\s*(contact\s*)?name|parent\s*name|guardian\s*name|father\s*name|mother\s*name|card\s*holder\s*name|cardholder\s*name|bank\s*name|username|user\s*name|file\s*name|center\s*name|centre\s*name|venue\s*name|city\s*name)/.test(ctx)
       ) {
         valueToSet = hasSeparateLastName
           ? settings.firstName
@@ -1493,19 +1666,16 @@
         return /^(select|choose|book|seç|sec)/.test(t);
       });
       const pool = slotSelectBtns.length > 0 ? slotSelectBtns : matchingButtons;
-      chosenBtn = pool[0];
-
-      if (currentSettings && currentSettings.preferredTime && currentSettings.preferredTime !== "any") {
-        const targetTime24 = extractTimeCandidates24(currentSettings.preferredTime)[0] || currentSettings.preferredTime;
-        const timeMatchedBtn = pool.find((btn) => {
+      const strategy = (currentSettings && currentSettings.sessionStrategy) || "skip_first";
+      chosenBtn = pickBestTimeOption(
+        pool,
+        (btn) => {
           const card = btn.closest("tr, li, article, section, [class*='session'], [class*='slot'], [class*='card'], div");
-          if (!card || card.textContent.length > 500) return false;
-          return extractTimeCandidates24(card.textContent).includes(targetTime24);
-        });
-        if (timeMatchedBtn) {
-          chosenBtn = timeMatchedBtn;
-        }
-      }
+          return card && card.textContent.length < 500 ? card.textContent : "";
+        },
+        currentSettings && currentSettings.preferredTime,
+        strategy
+      ) || pool[0];
     }
 
     const headingText = normLower(

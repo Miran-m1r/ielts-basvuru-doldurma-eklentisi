@@ -71,12 +71,39 @@
 
       <div class="row">
         <div class="field">
+          <label for="idType">Kimlik Belge Türü</label>
+          <select id="idType">
+            <option value="national_id">T.C. Kimlik (National ID Card)</option>
+            <option value="passport">Pasaport (Passport)</option>
+          </select>
+        </div>
+        <div class="field">
+          <label for="nationality">Uyruk (Nationality)</label>
+          <select id="nationality">
+            <option value="Turkey">Turkey / Türkiye</option>
+            <option value="Azerbaijan">Azerbaijan</option>
+            <option value="Cyprus">Cyprus / KKTC</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="row">
+        <div class="field">
           <label for="idNumber">T.C. Kimlik / Pasaport No</label>
           <input type="text" id="idNumber" placeholder="11 haneli T.C. veya Pasaport" />
         </div>
         <div class="field">
           <label for="studentId">Bilkent ID / Öğrenci No</label>
           <input type="text" id="studentId" placeholder="Örn: 22301234" />
+        </div>
+      </div>
+
+      <div class="field">
+        <label>Kimlik / Pasaport Son Geçerlilik Tarihi (Expiry Date)</label>
+        <div class="dob-row">
+          <select id="idExpiryDay" aria-label="Bitiş Günü"></select>
+          <select id="idExpiryMonth" aria-label="Bitiş Ayı"></select>
+          <select id="idExpiryYear" aria-label="Bitiş Yılı"></select>
         </div>
       </div>
 
@@ -91,9 +118,18 @@
           </select>
         </div>
         <div class="field">
-          <label for="targetDate">Hedef Tarih (Opsiyonel)</label>
-          <input type="text" id="targetDate" placeholder="Örn: 2 Ocak, 3 Ocak" />
+          <label for="sessionStrategy">Seans Seçim Stratejisi</label>
+          <select id="sessionStrategy">
+            <option value="skip_first">İlk Seansı Atla (2.'yi Seç)</option>
+            <option value="last">Son Müsait Seansı Seç</option>
+            <option value="first">İlk Müsait Seansı Seç</option>
+          </select>
         </div>
+      </div>
+
+      <div class="field">
+        <label for="targetDate">Hedef Tarih (Opsiyonel)</label>
+        <input type="text" id="targetDate" placeholder="Örn: 2 Ocak, 3 Ocak" />
       </div>
 
       <div class="row">

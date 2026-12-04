@@ -7,7 +7,7 @@ Chrome Manifest V3 uyumlu, yerel çalışan, yüksek hızlı **IELTS Auto-Filler
 - **Sniper Modu (600ms varsayılan):** Form veya yeni tarih (`Hedef Tarih` filtresiyle örn. `2 Ocak, 3 Ocak`) henüz açılmadıysa sayfayı seçilen milisaniye aralığında (boş bırakılırsa otomatik 600ms) yeniler. **Açılış Saati** girilirse sadece açılıştan 2 sn önce başlar.
 - **Bilkent → IDP Akışı:** `prep.bilkent.edu.tr` üzerindeki `"Kayıt İçin"` linklerini tercih edilen saate göre sırayla dener; IDP'de `"couldn't find any matching test sessions"` uyarısı çıkarsa hata vermeden geri dönüp diğer saati/seansı dener.
 - **+18 Yaş Engeli Geçme:** Modal buton, satır içi onay kutucuğu (`checkbox`), `radio` veya `select` şeklindeki +18 doğrulamalarını otomatik geçer.
-- **Geniş Form Uyumluluğu (TR & EN):** Standart `<input>`, `<select>`, `<textarea>`, `radio`, Shadow DOM, `contenteditable` ve React/Vue/MUI/AntD/Select2 özel dropdown'larını destekler.
+- **Çoklu Alan & IDP Özel Alanları:** Çoklu Ad/Soyad kutuları (`First Name(s)`, `Given Name`, `Family Name`), **Uyruk (`Nationality` → `Turkey`)**, **Belge Türü (`Passport` / `National ID Card`)**, **Kimlik / Pasaport Son Geçerlilik Tarihi (`Expiry Date`)**, **Bilkent ID** ve **Seans Seçim Stratejisi** (`İlk Seansı Atla`, `Son Seansı Seç`, `İlk Seansı Seç`) desteklenir.
 - **Güvenlik Kilidi:** Doldurulan alanları açık yeşil (`#d4edda`), boş kalan alanları kırmızı çerçeve (`#dc3545`) ile işaretler; kullanıcı düzenlemelerinin üzerine yazmaz ve **Submit** butonuna asla otomatik basmaz.
 
 ## Kurulum (Chrome)

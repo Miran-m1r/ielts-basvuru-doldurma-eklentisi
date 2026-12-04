@@ -20,19 +20,27 @@ function populateDateDropdowns() {
   const monthSelect = document.getElementById("birthMonth");
   const yearSelect = document.getElementById("birthYear");
 
+  const expDaySelect = document.getElementById("idExpiryDay");
+  const expMonthSelect = document.getElementById("idExpiryMonth");
+  const expYearSelect = document.getElementById("idExpiryYear");
+
   for (let d = 1; d <= 31; d++) {
     const val = String(d).padStart(2, "0");
-    const opt = document.createElement("option");
-    opt.value = val;
-    opt.textContent = val;
-    daySelect.appendChild(opt);
+    for (const sel of [daySelect, expDaySelect]) {
+      const opt = document.createElement("option");
+      opt.value = val;
+      opt.textContent = val;
+      sel.appendChild(opt);
+    }
   }
 
   for (const m of MONTHS) {
-    const opt = document.createElement("option");
-    opt.value = m.value;
-    opt.textContent = m.label;
-    monthSelect.appendChild(opt);
+    for (const sel of [monthSelect, expMonthSelect]) {
+      const opt = document.createElement("option");
+      opt.value = m.value;
+      opt.textContent = m.label;
+      sel.appendChild(opt);
+    }
   }
 
   const currentYear = new Date().getFullYear();
@@ -41,6 +49,13 @@ function populateDateDropdowns() {
     opt.value = String(y);
     opt.textContent = String(y);
     yearSelect.appendChild(opt);
+  }
+
+  for (let y = currentYear; y <= currentYear + 20; y++) {
+    const opt = document.createElement("option");
+    opt.value = String(y);
+    opt.textContent = String(y);
+    expYearSelect.appendChild(opt);
   }
 }
 
@@ -56,10 +71,16 @@ function loadSettings() {
       birthDay: "01",
       birthMonth: "01",
       birthYear: "2008",
+      idType: "national_id",
+      nationality: "Turkey",
       idNumber: "",
       studentId: "",
+      idExpiryDay: "01",
+      idExpiryMonth: "01",
+      idExpiryYear: String(new Date().getFullYear() + 5),
       englishYears: "",
       preferredTime: "any",
+      sessionStrategy: "skip_first",
       targetDate: "",
       scheduledStartTime: "",
       reloadIntervalMs: "600",
@@ -78,10 +99,17 @@ function loadSettings() {
       document.getElementById("birthDay").value = data.birthDay || "01";
       document.getElementById("birthMonth").value = data.birthMonth || "01";
       document.getElementById("birthYear").value = data.birthYear || "2008";
+      document.getElementById("idType").value = data.idType || "national_id";
+      document.getElementById("nationality").value = data.nationality || "Turkey";
       document.getElementById("idNumber").value = data.idNumber || "";
       document.getElementById("studentId").value = data.studentId || "";
+      document.getElementById("idExpiryDay").value = data.idExpiryDay || "01";
+      document.getElementById("idExpiryMonth").value = data.idExpiryMonth || "01";
+      document.getElementById("idExpiryYear").value =
+        data.idExpiryYear || String(new Date().getFullYear() + 5);
       document.getElementById("englishYears").value = data.englishYears || "";
       document.getElementById("preferredTime").value = data.preferredTime || "any";
+      document.getElementById("sessionStrategy").value = data.sessionStrategy || "skip_first";
       document.getElementById("targetDate").value = data.targetDate || "";
       document.getElementById("scheduledStartTime").value = data.scheduledStartTime || "";
       document.getElementById("reloadIntervalMs").value = data.reloadIntervalMs || "600";
@@ -190,10 +218,16 @@ function saveSettings(event) {
     birthDay: document.getElementById("birthDay").value,
     birthMonth: document.getElementById("birthMonth").value,
     birthYear: document.getElementById("birthYear").value,
+    idType: document.getElementById("idType").value || "national_id",
+    nationality: document.getElementById("nationality").value || "Turkey",
     idNumber: document.getElementById("idNumber").value.trim(),
     studentId: document.getElementById("studentId").value.trim(),
+    idExpiryDay: document.getElementById("idExpiryDay").value,
+    idExpiryMonth: document.getElementById("idExpiryMonth").value,
+    idExpiryYear: document.getElementById("idExpiryYear").value,
     englishYears: document.getElementById("englishYears").value.trim(),
     preferredTime: document.getElementById("preferredTime").value || "any",
+    sessionStrategy: document.getElementById("sessionStrategy").value || "skip_first",
     targetDate: document.getElementById("targetDate").value.trim(),
     scheduledStartTime: document.getElementById("scheduledStartTime").value.trim(),
     reloadIntervalMs,
