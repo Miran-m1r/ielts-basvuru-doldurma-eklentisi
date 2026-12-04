@@ -206,7 +206,7 @@
       .filter(Boolean);
 
     const monthPattern =
-      /\b(ocak|şubat|subat|mart|nisan|mayıs|mayis|haziran|temmuz|ağustos|agustos|eylül|eylul|ekim|kasım|kasim|aralık|aralik|january|february|march|april|may|june|july|august|september|october|november|december)\b/i;
+      /(?:^|\s)(ocak|şubat|subat|mart|nisan|mayıs|mayis|haziran|temmuz|ağustos|agustos|eylül|eylul|ekim|kasım|kasim|aralık|aralik|january|february|march|april|may|june|july|august|september|october|november|december)(?:\s|$)/i;
 
     let currentHeading = "";
     const matchedLinks = [];
