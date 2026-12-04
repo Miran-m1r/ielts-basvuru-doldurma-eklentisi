@@ -1035,6 +1035,7 @@
       setTimeout(() => {
         if (isVisible(btn) && !btn.disabled) {
           btn.click();
+          setTimeout(scheduleCycle, 100);
         }
       }, 250);
       break;
@@ -1153,6 +1154,15 @@
 
   window.addEventListener("hashchange", scheduleCycle);
   window.addEventListener("popstate", scheduleCycle);
+  document.addEventListener(
+    "click",
+    (e) => {
+      if (e.isTrusted) {
+        setTimeout(scheduleCycle, 60);
+      }
+    },
+    true
+  );
 
   chrome.storage.onChanged.addListener((_, areaName) => {
     if (areaName !== "local") return;
