@@ -19,8 +19,10 @@
   const clickedAgeElements = new WeakSet();
   const clickedNextButtons = new WeakSet();
   const autoFilledElements = new WeakSet();
+  const unmatchedMarkedElements = new WeakSet();
   const userEditedElements = new WeakSet();
   const handledRadioGroups = new Set();
+  const nextClickCounts = new Map();
 
   let sniperTimerId = null;
   let sniperWaitTimerId = null;
@@ -29,6 +31,7 @@
   let fillScheduled = false;
   let observerStarted = false;
   let lastUserInputAt = 0;
+  let lastNextClickAt = 0;
   let internalActionDepth = 0;
   let guestSkipPendingUntil = 0;
 
@@ -345,7 +348,8 @@
   }
 
   function handleBilkentPage(settings) {
-    if (!isBilkentPage() || bilkentNavigated) return false;
+    if (!isBilkentPage()) return false;
+    if (bilkentNavigated) return true;
 
     const links = getBilkentSessionLinks(settings.preferredTime, settings.targetDate);
     if (links.length === 0) {
@@ -442,14 +446,25 @@
 
   function markFilled(el) {
     autoFilledElements.add(el);
-    el.style.setProperty("background-color", FILLED_BG, "important");
-    el.style.removeProperty("border");
+    unmatchedMarkedElements.delete(el);
+    runInternal(() => {
+      if (el.style.backgroundColor !== "rgb(212, 237, 218)") {
+        el.style.setProperty("background-color", FILLED_BG, "important");
+      }
+      if (el.style.border) {
+        el.style.removeProperty("border");
+      }
+    });
   }
 
   function markUnmatched(el) {
     if (el.type === "radio" || el.type === "checkbox") return;
+    if (unmatchedMarkedElements.has(el)) return;
     if ((el.value || "").trim() === "") {
-      el.style.setProperty("border", UNMATCHED_BORDER, "important");
+      unmatchedMarkedElements.add(el);
+      runInternal(() => {
+        el.style.setProperty("border", UNMATCHED_BORDER, "important");
+      });
     }
   }
 
@@ -669,11 +684,12 @@
 
   function isSniperAllowedHost() {
     const host = window.location.hostname.toLowerCase();
-    return (
-      host.includes("prep.bilkent.edu.tr") ||
-      host === "localhost" ||
-      host === "127.0.0.1"
-    );
+    const path = window.location.pathname.toLowerCase();
+    if (host.includes("prep.bilkent.edu.tr")) return true;
+    if (host === "localhost" || host === "127.0.0.1") {
+      return path.includes("test-ielts-form.html") || path.includes("test-bilkent-sim.html");
+    }
+    return false;
   }
 
   function handleSniper(settings) {
@@ -1422,6 +1438,12 @@
 
     if (matchingButtons.length === 0) return;
 
+    const now = Date.now();
+    if (now - lastNextClickAt < 350) {
+      setTimeout(scheduleCycle, 400);
+      return;
+    }
+
     let chosenBtn = matchingButtons[0];
     if (isPreFormPage && matchingButtons.length > 1) {
       const slotSelectBtns = matchingButtons.filter((b) => {
@@ -1444,8 +1466,18 @@
       }
     }
 
+    const headingText = normLower(
+      (document.querySelector("h1, h2, h3")?.textContent || "").slice(0, 60)
+    );
+    const btnTextKey = normLower(chosenBtn.textContent || chosenBtn.value || "").trim();
+    const clickKey = `${window.location.pathname}::${headingText}::${btnTextKey}`;
+    const prevClicks = nextClickCounts.get(clickKey) || 0;
+    if (prevClicks >= 2) return;
+
     const clickDelayMs = isPreFormPage ? 40 : 80;
     clickedNextButtons.add(chosenBtn);
+    nextClickCounts.set(clickKey, prevClicks + 1);
+    lastNextClickAt = now;
     setTimeout(() => {
       if (isVisible(chosenBtn) && !chosenBtn.disabled) {
         runInternal(() => chosenBtn.click());
@@ -1525,11 +1557,33 @@
   }
 
   function startObserver() {
-    if (observerStarted || !document.body) return;
+    if (observerStarted) return;
+    if (!document.body) {
+      document.addEventListener("DOMContentLoaded", () => {
+        startObserver();
+        runCycle();
+      }, { once: true });
+      return;
+    }
     observerStarted = true;
 
-    const observer = new MutationObserver(() => {
-      scheduleCycle();
+    const observer = new MutationObserver((mutations) => {
+      if (internalActionDepth > 0) return;
+      const hasRelevant = mutations.some((m) => {
+        const t = m.target;
+        if (t && t.id && (t.id === "ielts-sniper-wait-badge" || t.id === "ielts-login-warn-badge")) {
+          return false;
+        }
+        if (m.type === "attributes" && m.attributeName === "style") {
+          if (t && (autoFilledElements.has(t) || unmatchedMarkedElements.has(t))) {
+            return false;
+          }
+        }
+        return true;
+      });
+      if (hasRelevant) {
+        scheduleCycle();
+      }
     });
     observer.observe(document.body, {
       childList: true,
@@ -1586,8 +1640,12 @@
     true
   );
 
-  chrome.storage.onChanged.addListener((_, areaName) => {
+  chrome.storage.onChanged.addListener((changes, areaName) => {
     if (areaName !== "local") return;
+    const internalKeys = new Set(["lastBilkentUrl", "bilkentNextIndex", "savedIdpCookies"]);
+    const hasUserSettingChange = Object.keys(changes).some((k) => !internalKeys.has(k));
+    if (!hasUserSettingChange) return;
+
     chrome.storage.local.get(null, (settings) => {
       currentSettings = settings;
       if (currentSettings && currentSettings.autoFillEnabled) {
