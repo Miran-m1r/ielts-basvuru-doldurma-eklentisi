@@ -4,6 +4,10 @@
   const DEFAULT_SNIPER_RELOAD_MS = 600;
   const SNIPER_PRE_START_MS = 2000;
 
+  function normLower(str) {
+    return (str || "").toLowerCase().replace(/\u0307/g, "");
+  }
+
   function getSniperReloadMs(settings) {
     const val = Number(settings && settings.reloadIntervalMs);
     return Number.isFinite(val) && val >= 100 ? Math.round(val) : DEFAULT_SNIPER_RELOAD_MS;
@@ -202,7 +206,7 @@
 
     const dateFilters = (targetDate || "")
       .split(",")
-      .map((s) => s.trim().toLowerCase())
+      .map((s) => normLower(s).trim())
       .filter(Boolean);
 
     const monthPattern =
@@ -215,7 +219,7 @@
     for (const node of nodes) {
       if (node.tagName === "A") {
         if (!isVisible(node) || !node.href) continue;
-        const t = (node.textContent || "").toLowerCase();
+        const t = normLower(node.textContent);
         if (!t.includes("kayıt için") && !t.includes("kayit icin")) continue;
 
         if (dateFilters.length > 0) {
@@ -224,7 +228,7 @@
         }
         matchedLinks.push(node);
       } else if (!node.querySelector("a")) {
-        const txt = (node.textContent || "").toLowerCase().replace(/\s+/g, " ").trim();
+        const txt = normLower(node.textContent).replace(/\s+/g, " ").trim();
         if (txt.length > 0 && txt.length < 40 && monthPattern.test(txt)) {
           currentHeading = txt;
         }
@@ -366,7 +370,7 @@
       parts.push(container.textContent);
     }
 
-    return parts.join(" ").toLowerCase().replace(/\s+/g, " ").trim();
+    return normLower(parts.join(" ")).replace(/\s+/g, " ").trim();
   }
 
   function getRadioOptionText(el) {
@@ -380,7 +384,7 @@
     if (parentLabel) parts.push(parentLabel.textContent);
     const aria = el.getAttribute("aria-label");
     if (aria) parts.push(aria);
-    return parts.join(" ").toLowerCase().replace(/\s+/g, " ").trim();
+    return normLower(parts.join(" ")).replace(/\s+/g, " ").trim();
   }
 
   function hasAgeGateText() {
@@ -1017,8 +1021,7 @@
       if (clickedNextButtons.has(btn) || btn.disabled) continue;
       if (btn.tagName === "A" && !btn.getAttribute("role") && !isPreFormPage) continue;
 
-      const text = (btn.textContent || btn.value || btn.getAttribute("aria-label") || "")
-        .toLowerCase()
+      const text = normLower(btn.textContent || btn.value || btn.getAttribute("aria-label") || "")
         .replace(/\s+/g, " ")
         .trim();
 
